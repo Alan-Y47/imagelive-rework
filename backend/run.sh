@@ -1,11 +1,20 @@
-# #启动mysql数据库
-# mysqld --user=root &
+#!/usr/bin/env bash
+set -euo pipefail
 
-# #启动后端服务
+host="${BACKEND_HOST:-0.0.0.0}"
+port="${BACKEND_PORT:-47840}"
+workers="${BACKEND_WORKERS:-4}"
 
-# uvicorn main:app --host 0.0.0.0 --port 47840 \
-#   --ssl-keyfile=/hjdczy.top/cert/Nginx/hjdczy.top.key \
-#   --ssl-certfile=/hjdczy.top/cert/Nginx/hjdczy.top.crt
+args=(
+  main:app
+  --workers "$workers"
+  --worker-class uvicorn.workers.UvicornWorker
+  --bind "$host:$port"
+  --timeout 120
+)
 
+if [[ -n "${TLS_KEY_FILE:-}" && -n "${TLS_CERT_FILE:-}" ]]; then
+  args+=(--keyfile "$TLS_KEY_FILE" --certfile "$TLS_CERT_FILE")
+fi
 
-nohup  gunicorn main:app     --workers 4     --worker-class uvicorn.workers.UvicornWorker     --bind 0.0.0.0:47840     --keyfile=/hjdczy.top/cert/Nginx/hjdczy.top.key  --timeout 120     --certfile=/hjdczy.top/cert/Nginx/hjdczy.top.crt &
+exec gunicorn "${args[@]}"

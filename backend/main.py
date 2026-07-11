@@ -22,19 +22,21 @@ app.include_router(imagemanage.router)
 app.include_router(index.router)
 app.include_router(facescan.router)
 
-#修改CORS，允许所有的请求
+# 根据部署配置允许前端和本地开发来源
 from fastapi.middleware.cors import CORSMiddleware
+
+allowed_origins = list(dict.fromkeys(filter(None, [
+    config["frontlocation"],
+    config["location"],
+    config["frontlocation2"],
+    config["frontlocation3"],
+    "http://localhost:47839",
+    "https://localhost:47839",
+])))
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        config["frontlocation"],
-        config["location"],
-        "http://localhost",
-        "https://localhost",
-        config["frontlocation2"],
-        config["frontlocation3"]
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allow_headers=[

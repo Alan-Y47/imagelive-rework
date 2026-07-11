@@ -90,7 +90,9 @@ export default function Login() {
                     borderRadius: '8px',
                     boxShadow: '0 0 10px rgba(0,0,0,0.1)',
                     width: '100%',
-                    maxWidth: '400px'
+                    maxWidth: '400px',
+                    margin: '1rem',
+                    boxSizing: 'border-box'
                 }}
             >
                 <h1 style={{
@@ -111,7 +113,9 @@ export default function Login() {
                             padding: '0.75rem',
                             border: '1px solid #ddd',
                             borderRadius: '4px',
-                            fontSize: '1rem'
+                            fontSize: '1rem',
+                            boxSizing: 'border-box',
+                            display: 'block'
                         }}
                     />
                 </div>
@@ -128,7 +132,9 @@ export default function Login() {
                             padding: '0.75rem',
                             border: '1px solid #ddd',
                             borderRadius: '4px',
-                            fontSize: '1rem'
+                            fontSize: '1rem',
+                            boxSizing: 'border-box',
+                            display: 'block'
                         }}
                     />
                 </div>
@@ -143,7 +149,9 @@ export default function Login() {
                         borderRadius: '4px',
                         fontSize: '1rem',
                         cursor: 'pointer',
-                        transition: 'background-color 0.2s'
+                        transition: 'background-color 0.2s',
+                        boxSizing: 'border-box',
+                        display: 'block'
                     }}
                     onMouseOver={e => e.target.style.backgroundColor = '#0056b3'}
                     onMouseOut={e => e.target.style.backgroundColor = '#007bff'}

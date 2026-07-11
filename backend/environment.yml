@@ -237,4 +237,3 @@ dependencies:
       - tqdm==4.67.1
       - uvicorn==0.27.1
       - wcwidth==0.2.13
-prefix: /home/hjdczy/.conda/envs/imagelive
