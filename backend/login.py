@@ -68,7 +68,6 @@ async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends
     #为了防止sql注入，我们过滤所有的单引号，双引号和分号
     form_data.username = form_data.username.replace("'", "").replace('"', '').replace(';', '')
     form_data.password = form_data.password.replace("'", "").replace('"', '').replace(';', '')
-    print(form_data.username + " " + form_data.password)
     #检查用户是否存在
     if not authenticate_user(form_data.username):
         raise HTTPException(status_code=400, detail="用户不存在")
@@ -104,11 +103,8 @@ async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends
 
 @router.get("/check-login")
 async def check_login(request: Request):
-    print("Check-login - Current cookies:", request.cookies)
-    
     # 尝试获取 access_token
     access_token = request.cookies.get("access_token")
-    print("Access Token:", access_token)
     
     # 检查 cookie 是否存在或为空
     if not access_token or access_token == "":
@@ -118,7 +114,6 @@ async def check_login(request: Request):
         # 验证 JWT token
         payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
         username: str = payload.get("sub")
-        print("Decoded username:", username)
         
         if not username:
             raise HTTPException(status_code=401, detail="无效的凭证")
@@ -135,9 +130,6 @@ async def check_login(request: Request):
 
 @router.get("/logout")
 async def logout(request: Request):
-    # 打印当前 cookies 用于调试
-    print("Logout - Current cookies:", request.cookies)
-    
     response = JSONResponse(content={"status": "logged out"})
     
     # 设置 CORS 头
@@ -170,6 +162,5 @@ async def logout(request: Request):
         path="/"
     )
     
-    print("Logout - Response headers:", response.headers)
     return response
 

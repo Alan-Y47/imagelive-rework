@@ -1,0 +1,44 @@
+import os
+from pathlib import Path
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATA_ROOT = Path(os.getenv("IMAGELIVE_DATA_DIR", PROJECT_ROOT / "data"))
+
+config = {
+    "database": {
+        "host": os.getenv("MYSQL_HOST", "localhost"),
+        "port": int(os.getenv("MYSQL_PORT", "3306")),
+        "user": os.getenv("MYSQL_USER", "imagelive"),
+        "password": os.getenv("MYSQL_PASSWORD", ""),
+        "database": os.getenv("MYSQL_DATABASE", "imagelive"),
+    },
+    "face_detector": {
+        "device": os.getenv("FACE_DETECTOR_DEVICE", "gpu"),
+        "providers": {
+            "cpu": ["CPUExecutionProvider"],
+            "gpu": [
+                {
+                    "device_id": 0,
+                    "provider": "CUDAExecutionProvider",
+                },
+                "CPUExecutionProvider",
+            ],
+            "amd": ["ROCMExecutionProvider", "CPUExecutionProvider"],
+        },
+    },
+    "imagefolder": str(DATA_ROOT / "images"),
+    "headimagefolder": str(DATA_ROOT / "headimages"),
+    "thumbnailfolder": str(DATA_ROOT / "thumbnails"),
+    "domain": os.getenv("COOKIE_DOMAIN", "image.alany47.com"),
+    "location": os.getenv(
+        "BACKEND_ORIGIN", "https://image.alany47.com:47840"
+    ).rstrip("/"),
+    "frontlocation": os.getenv(
+        "FRONTEND_ORIGIN", "https://image.alany47.com:47839"
+    ).rstrip("/"),
+    "frontlocation2": os.getenv(
+        "FRONTEND_ORIGIN_2", "http://localhost:47839"
+    ).rstrip("/"),
+    "frontlocation3": os.getenv("FRONTEND_ORIGIN_3", "").rstrip("/"),
+}

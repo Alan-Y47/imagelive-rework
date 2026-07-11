@@ -285,13 +285,6 @@ class FaceScanner:
 # 创建全局实例
 face_scanner = FaceScanner()
 
-if __name__ == '__main__':
-    image1 = '/home/hjdczy/imagelive/data/111.jpg'
-    image2 = '/home/hjdczy/imagelive/data/222.png'
-    print(face_scanner.compare_faces(image1, image2))
-    print(face_scanner.compare_faces_multi_angle(image1, image2))
-
-
 router = APIRouter()
 
 @router.post("/compareFaces")

@@ -53,7 +53,7 @@ const LoadingScreen = ({ message }) => (  // 使用解构赋值获取 message �
             fontWeight: 'normal',
             textAlign: 'center'
         }}>
-            © 天津大学学生电视台 版权所有
+            {config.copyright}
         </h2>
         
         <div style={{
@@ -66,10 +66,10 @@ const LoadingScreen = ({ message }) => (  // 使用解构赋值获取 message �
             alignItems: 'center',
             gap: '5px'
         }}>
-            <span>由HJDCZY在2024-2025寒假初次开发</span>
-            <span>imagelive 项目采用 GPL-3.0 开源协议</span>
+            <span>{config.maintainer}</span>
+            <span>ImageLive 项目采用 GPL-3.0 开源协议</span>
             <a 
-                href="https://github.com/HJDCZY/imagelive" 
+                href={config.sourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 style={{
