@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Request, HTTPException
 from config import config
 import mysql_queries
+from stats import record_activity_view
 
 router = APIRouter()
 
@@ -22,8 +23,8 @@ async def frontgetactivities(request: Request):
 @router.get("/frontgetactivity/{name}")
 async def frontgetactivity(request: Request, name: str):
     # 获取指定活动
-    query = f"select name, label ,date , views , likes , shares , location from activities where name = '{name}'"
-    result = mysql_queries.query(mysql_queries.connection, query)
+    query = "select name, label, date, views, likes, shares, location from activities where name = %s"
+    result = mysql_queries.query(mysql_queries.connection, query, (name,))
     if result:
         return result
     elif result == []:
@@ -45,6 +46,7 @@ async def likeactivity(request: Request, name: str):
     query = "update activities set likes = likes + 1 where name = %s"  # 使用参数化查询防止SQL注入
     result = mysql_queries.query(mysql_queries.connection, query, (name,))
     if result:
+        record_activity_view(name)
         return {"success": True}
     else:
         raise HTTPException(status_code=500, detail="数据库错误")
