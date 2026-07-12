@@ -1,98 +1,14 @@
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
+import { Icon } from '@mdi/react';
+import { mdiArrowLeft, mdiDownload } from '@mdi/js';
 import config from '../config';
 
 export default function Imageview() {
     const router = useRouter();
-    const [image, setImage] = useState(null);
-    const [imageSize, setImageSize] = useState(null);
     const { activity, imageId } = router.query;
-
-    useEffect(() => {
-        if (!imageId) return;
-        // 获取图片大小
-        fetch(`${config.backendUrl}/getImagesize?imageId=${imageId}`, {
-            method: 'GET',
-            credentials: 'include',
-        })
-        .then(response => response.json())
-        .then(data => {
-            setImageSize(data.size / 1024); // 转换为 MB
-        })
-        .catch(error => console.error('获取图片大小失败:', error));
-    }, [imageId]);
-
-    if (!activity || !imageId) {
-        return <div>加载中...</div>;
-    }
-
-    return (
-        <div style={{
-            display: 'flex',
-            flexDirection: 'column',
-            minHeight: '100vh',
-            backgroundColor: '#000'
-        }}>
-            {/* 图片显示区域 */}
-            <div style={{
-                flex: 1,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-                padding: '20px'
-            }}>
-                <img
-                    src={`${config.backendUrl}/thumbnail/${imageId}`}
-                    alt="图片"
-                    style={{
-                        maxWidth: '100%',
-                        maxHeight: 'calc(100vh - 100px)',
-                        objectFit: 'contain'
-                    }}
-                />
-            </div>
-
-            {/* 底部按钮区域 */}
-            <div style={{
-                padding: '20px',
-                backgroundColor: 'rgba(0, 0, 0, 0.8)',
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '20px'
-            }}>
-                <button
-                    onClick={() => router.push(`/activities/${activity}?loadScreen=false`)}
-                    style={{
-                        padding: '10px 20px',
-                        backgroundColor: '#007bff',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        fontSize: '1rem'
-                    }}
-                >
-                    返回活动页
-                </button>
-                <a
-                    href={`${config.backendUrl}/imagedownload/${imageId}`}
-                    download
-                    style={{
-                        padding: '10px 20px',
-                        backgroundColor: '#28a745',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        fontSize: '1rem',
-                        textDecoration: 'none',
-                        display: 'inline-flex',
-                        alignItems: 'center'
-                    }}
-                >
-                    保存原图 {imageSize ? `(${imageSize.toFixed(2)}MB)` : ''}
-                </a>
-            </div>
-        </div>
-    );
+    const [size, setSize] = useState('');
+    useEffect(() => { if (imageId) fetch(`${config.backendUrl}/getImagesize?imageId=${imageId}`).then(response => response.json()).then(data => setSize(`${(data.size / 1024).toFixed(2)} MB`)).catch(() => {}); }, [imageId]);
+    if (!activity || !imageId) return <main className="album-loading">正在打开照片…</main>;
+    return <main className="photo-view page-enter"><button className="photo-back" onClick={() => router.push(`/activities/${activity}?loadScreen=false`)}><Icon path={mdiArrowLeft} size={.85} /> 返回相册</button><img src={`${config.backendUrl}/image/${imageId}`} alt="活动照片" /><div className="photo-view-bar"><span>原图 {size && `· ${size}`}</span><a className="primary-button" href={`${config.backendUrl}/imagedownload/${imageId}`}><Icon path={mdiDownload} size={.78} /> 保存原图</a></div></main>;
 }
