@@ -96,7 +96,7 @@ function ImageUpload({ user }) {  // 从 withAuth 获取 user
     // }, [previewUrls]);
 
     return (
-        <div style={{ padding: '20px' }}>
+        <div className="legacy-admin-page upload-admin-page" style={{ padding: '20px' }}>
             <h1>图片上传</h1>
             
             <div style={{ marginBottom: '20px' }}>
