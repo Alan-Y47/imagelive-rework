@@ -4,9 +4,26 @@ from account import get_user_auth
 from jose import JWTError, jwt
 from config import config
 import os
-from fastapi.responses import FileResponse  # 添加这行
+import mimetypes
+from fastapi.responses import FileResponse, StreamingResponse
+from stats import (
+    download_rate_limiter,
+    get_client_key,
+    get_download_limit_mbps,
+    get_photo_activity,
+    record_activity_traffic,
+)
 
 router = APIRouter()
+
+
+def find_original_file(photo_id: str):
+    photo_id = photo_id.split('.')[0]
+    for extension in ('.jpg', '.png'):
+        path = os.path.join(config['imagefolder'], f"{photo_id}{extension}")
+        if os.path.exists(path):
+            return photo_id, path, extension
+    return photo_id, None, None
 
 @router.get("/getImagesBackend")
 async def get_images_backend(request: Request):
@@ -110,43 +127,46 @@ async def get_images_frontend(selectedActivity: str):
             
 @router.get("/image/{photo_id}")
 async def get_image(photo_id: str):
-    # 如果photo_id已经包含扩展名，先移除它
-    photo_id = photo_id.split('.')[0]  # 移除可能存在的扩展名
-    
-    # 返回图片
-    jpg_path = os.path.join(config['imagefolder'], f"{photo_id}.jpg")
-    png_path = os.path.join(config['imagefolder'], f"{photo_id}.png")
-    
-    if os.path.exists(jpg_path):
-        return FileResponse(jpg_path)
-    elif os.path.exists(png_path):
-        return FileResponse(png_path)
+    photo_id, file_path, _ = find_original_file(photo_id)
+    if file_path:
+        record_activity_traffic(get_photo_activity(photo_id), os.path.getsize(file_path))
+        return FileResponse(file_path)
     raise HTTPException(status_code=404, detail="图片不存在")
 
 @router.get("/imagedownload/{photo_id}")
-async def get_image(photo_id: str):
-    # 如果photo_id已经包含扩展名，先移除它
-    photo_id = photo_id.split('.')[0]  # 移除可能存在的扩展名
-    
-    # 返回图片
-    jpg_path = os.path.join(config['imagefolder'], f"{photo_id}.jpg")
-    png_path = os.path.join(config['imagefolder'], f"{photo_id}.png")
-    
-    if os.path.exists(jpg_path):
-        return FileResponse(
-            jpg_path,
-            headers={
-                "Content-Disposition": f'attachment; filename="{photo_id}.jpg"'
-            }
-        )
-    elif os.path.exists(png_path):
-        return FileResponse(
-            png_path,
-            headers={
-                "Content-Disposition": f'attachment; filename="{photo_id}.png"'
-            }
-        )
-    raise HTTPException(status_code=404, detail="图片不存在")
+async def download_image(request: Request, photo_id: str):
+    photo_id, file_path, extension = find_original_file(photo_id)
+    if not file_path:
+        raise HTTPException(status_code=404, detail="图片不存在")
+
+    activity_name = get_photo_activity(photo_id)
+    client_key = get_client_key(request)
+    limit_mbps = get_download_limit_mbps()
+    bytes_per_second = limit_mbps * 1_000_000 / 8
+    chunk_size = 256 * 1024
+
+    async def stream_file():
+        bytes_sent = 0
+        try:
+            with open(file_path, 'rb') as source:
+                while chunk := source.read(chunk_size):
+                    await download_rate_limiter.wait_for_slot(
+                        client_key, len(chunk), bytes_per_second
+                    )
+                    bytes_sent += len(chunk)
+                    yield chunk
+        finally:
+            record_activity_traffic(activity_name, bytes_sent)
+
+    return StreamingResponse(
+        stream_file(),
+        media_type=mimetypes.guess_type(file_path)[0] or 'application/octet-stream',
+        headers={
+            "Content-Disposition": f'attachment; filename="{photo_id}{extension}"',
+            "Content-Length": str(os.path.getsize(file_path)),
+            "X-Download-Limit-Mbps": str(limit_mbps),
+        },
+    )
 
 
 @router.get("/thumbnail/{photo_id}")
@@ -157,6 +177,7 @@ async def get_thumbnail(photo_id: str):
     # 返回缩略图
     thumb_path = os.path.join(config['thumbnailfolder'], f"{photo_id}.webp")
     if os.path.exists(thumb_path):
+        record_activity_traffic(get_photo_activity(photo_id), os.path.getsize(thumb_path))
         return FileResponse(thumb_path)
     raise HTTPException(status_code=404, detail="缩略图不存在")
 
@@ -172,8 +193,10 @@ async def get_cover_image(request: Request):
     png_path = os.path.join(config['headimagefolder'], f"{selected_activity}.png")
 
     if os.path.exists(jpg_path):
+        record_activity_traffic(selected_activity, os.path.getsize(jpg_path))
         return FileResponse(jpg_path)
     elif os.path.exists(png_path):
+        record_activity_traffic(selected_activity, os.path.getsize(png_path))
         return FileResponse(png_path)
     raise HTTPException(status_code=404, detail="图片不存在")
 
@@ -192,4 +215,3 @@ async def get_imagesize(request: Request):
         size = os.path.getsize(png_path) / 1024
         return {"size": size}
     raise HTTPException(status_code=404, detail="图片不存在")
-
