@@ -125,6 +125,48 @@ async def add_activity(
         raise HTTPException(status_code=400, detail="用户不存在")
     except JWTError:
         raise HTTPException(status_code=400, detail="未登录")
+
+
+@router.post("/updateActivityCover")
+async def update_activity_cover(
+    request: Request,
+    name: str = Form(...),
+    cover: UploadFile = File(...),
+):
+    """Allow an existing activity to gain or replace its cover image."""
+    access_token = request.cookies.get("access_token") or request.cookies.get("jwt")
+    if access_token is None:
+        raise HTTPException(status_code=400, detail="未登录")
+    try:
+        username = jwt.decode(access_token, "secret", algorithms=["HS256"]).get("sub")
+        auth = await get_user_auth(username)
+        if auth not in ("contributer", "admin"):
+            raise HTTPException(status_code=403, detail="权限不足")
+
+        exists = mysql_queries.query(
+            mysql_queries.connection,
+            "SELECT name FROM activities WHERE name = %s",
+            (name,),
+        )
+        if not exists:
+            raise HTTPException(status_code=404, detail="活动不存在")
+
+        extension = os.path.splitext(cover.filename or "")[1].lower()
+        extension = ".jpg" if extension == ".jpeg" else extension
+        if extension not in (".jpg", ".png"):
+            raise HTTPException(status_code=400, detail="封面仅支持 JPG 或 PNG 格式")
+
+        for old_extension in (".jpg", ".png"):
+            old_path = os.path.join(config["headimagefolder"], f"{name}{old_extension}")
+            if os.path.exists(old_path):
+                os.remove(old_path)
+
+        destination = os.path.join(config["headimagefolder"], f"{name}{extension}")
+        with open(destination, "wb") as output:
+            output.write(await cover.read())
+        return {"success": True}
+    except JWTError:
+        raise HTTPException(status_code=401, detail="登录已失效")
                     
 
 @router.post("/deleteActivity")
