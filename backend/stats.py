@@ -85,8 +85,8 @@ def record_activity_traffic(activity_name: str, byte_count: int):
     mysql_queries.query(mysql_queries.connection, """
         INSERT INTO activity_stats (activity_name, bucket_time, viewers, traffic_bytes)
         VALUES (%s, DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-%d %H:%i:00'), 0, %s)
-        ON DUPLICATE KEY UPDATE traffic_bytes = traffic_bytes + VALUES(traffic_bytes)
-    """, (activity_name, int(byte_count)))
+        ON DUPLICATE KEY UPDATE traffic_bytes = traffic_bytes + %s
+    """, (activity_name, int(byte_count), int(byte_count)))
 
 
 def get_photo_activity(photo_id: str):
@@ -164,8 +164,8 @@ async def update_download_limit(request: Request):
     mysql_queries.query(mysql_queries.connection, """
         INSERT INTO app_settings (setting_key, setting_value)
         VALUES ('download_limit_mbps', %s)
-        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
-    """, (str(limit_mbps),))
+        ON DUPLICATE KEY UPDATE setting_value = %s
+    """, (str(limit_mbps), str(limit_mbps)))
     return {"success": True, "limit_mbps": limit_mbps}
 
 
