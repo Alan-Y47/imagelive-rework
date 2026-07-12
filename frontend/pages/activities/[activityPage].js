@@ -128,7 +128,9 @@ export default function ActivityPage() {
                 try {
                     const coverResponse = await fetchWithRetry(
                         `${config.backendUrl}/getCoverImage?selectedActivity=${router.query.activityPage}`,
-                        { method: 'GET' }
+                        { method: 'GET' },
+                        3,
+                        false
                     );
                     
                     if (coverResponse?.ok) {
@@ -233,7 +235,7 @@ export default function ActivityPage() {
         };
     }, []);
 
-        const fetchWithRetry = async (url, options, maxRetries = 3) => {
+        const fetchWithRetry = async (url, options, maxRetries = 3, showPageError = true) => {
         const timeout = 10000; // 10秒超时
         
         for (let i = 0; i < maxRetries; i++) {
@@ -258,18 +260,14 @@ export default function ActivityPage() {
                 clearTimeout(timeoutId);
                 
                 if (!response.ok) {
-                    // 修改这里，不再抛出异常，而是显示404页面
-                    if (response.status === 404) {
-                        setError('404-资源不存在');
+                    if (showPageError) {
+                        setError(response.status === 404
+                            ? '404-资源不存在'
+                            : `服务器错误 (${response.status})`);
                         setLoading(false);
                         setInitialLoading(false);
-                        return null;
-                    } else {
-                        setError(`404-服务器错误 (${response.status})`);
-                        setLoading(false);
-                        setInitialLoading(false);
-                        return null;
                     }
+                    return null;
                 }
                 
                 return response;
@@ -281,10 +279,11 @@ export default function ActivityPage() {
                 console.error(`请求失败 (${i + 1}/${maxRetries}):`, error.message);
                 
                 if (isLastAttempt) {
-                    // 最后一次尝试失败时，显示404页面而不是抛出异常
-                    setError('404-网络连接失败，请检查网络设置');
-                    setLoading(false);
-                    setInitialLoading(false);
+                    if (showPageError) {
+                        setError('网络连接失败，请检查网络设置');
+                        setLoading(false);
+                        setInitialLoading(false);
+                    }
                     return null;
                 }
                 if (!isTimeout) await new Promise(resolve => setTimeout(resolve, waitTime));
@@ -303,6 +302,7 @@ export default function ActivityPage() {
                 { method: 'GET' }
             );
 
+            if (!imagesResponse) return;
             const imagesData = await imagesResponse.json();
             if (imagesData.success) {
                 setImages(prevImages => {
@@ -524,139 +524,7 @@ export default function ActivityPage() {
                     color: likedImages.has(image.id) ? 'white' : '#212529',
                     border: 'none',
                     borderRadius: '0.25rem',
-                    cursor: likedImages.has(image.id) ? 'default' : 'pointer',
-                    backdropFilter: 'blur(4px)',
-                    fontSize: 'clamp(0.75rem, 2vw, 0.875rem)'
-                }}
-            >
-                <Icon path={likedImages.has(image.id) ? mdiThumbUp : mdiThumbUpOutline} size={0.6} />
-                <span>{image.likes}</span>
-            </button>
-        </div>
-    );
-
-    // 添加点赞图片的函数
-    const handleLikeImage = async (imageId) => {
-        if (likedImages.has(imageId)) return; // 如果已经点赞过，直接返回
-
-        try {
-            const response = await fetch(
-                `${config.backendUrl}/likeimage?id=${imageId}`,
-                {
-                    method: 'GET',
-                    credentials: 'include',
-                    headers: {
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                        'isYouABrowser': 'yes'
-                    }
-                }
-            );
-
-            if (!response.ok) {
-                // throw new Error('点赞失败');
-                console.error('点赞失败');
-            }
-
-            const data = await response.json();
-            if (data.success) {
-                setImages(prevImages => 
-                    prevImages.map(img => 
-                        img.id === imageId 
-                            ? {...img, likes: img.likes + 1}
-                            : img
-                    )
-                );
-                setLikedImages(prev => new Set([...prev, imageId])); // 添加到已点赞集合
-            }
-        } catch (error) {
-            console.error('点赞失败:', error);
-        }
-    };
-
-    const getDisplayStyle = (mode) => {
-        switch (mode) {
-            case 'grid':
-                return {
-                    display: 'grid',
-                    gridTemplateColumns: `repeat(${columnsCount}, 1fr)`, // 使用用户选择的列数
-                    gap: '0.1vw',
-                    margin: '0 auto',
-                    width: '100%'
-                };
-            case 'timeline':
-                // 保持时间轴的样式不变
-                return {
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.5cm',
-                    width: '100%',
-                    margin: '0 auto',
-                    '@media screen and (maxWidth: 14cm)': {
-                        gap: '0.3cm'
-                    }
-                };
-            default:
-                return {};
-        }
-    };
-    
-    const getSortedImages = (images, sortMode) => {
-        const sortedImages = [...images];
-        switch (sortMode) {
-            case 'timeAsc':
-                return sortedImages.sort((a, b) => new Date(a.upload_time) - new Date(b.upload_time));
-            case 'timeDesc':
-                return sortedImages.sort((a, b) => new Date(b.upload_time) - new Date(a.upload_time));
-            case 'likes':
-                return sortedImages.sort((a, b) => b.likes - a.likes);
-            default:
-                return sortedImages;
-        }
-    };
-
-    const groupImagesByTimeSlot = (images, sortMode) => {
-        const groups = {};
-        
-        images.forEach(image => {
-            const time = new Date(image.upload_time);
-            const hour = time.getHours();
-            const minute = time.getMinutes();
-            
-            // 根据排序模式决定取整方向
-            let nextHour = hour;
-            let roundedMinute = '00';
-            
-            if (sortMode === 'timeAsc') {
-                // 时间正序时向下取整
-                if (minute > 30) {
-                    roundedMinute = '30';
-                } else {
-                    roundedMinute = '00';
-                }
-            } else {
-                // 时间倒序时向上取整
-                if (minute <= 30) {
-                    roundedMinute = '30';
-                } else {
-                    nextHour = (hour + 1) % 24;
-                    roundedMinute = '00';
-                }
-            }
-            
-            const slotKey = `${nextHour}:${roundedMinute}`;
-            
-            if (!groups[slotKey]) {
-                groups[slotKey] = [];
-            }
-            groups[slotKey].push(image);
-        });
-        
-        return groups;
-    };
-
-    // 修改时间轴显示组件
-    const TimelineSection = ({ timeSlot, images }) => {
+                    curs…1108 tokens truncated…onst TimelineSection = ({ timeSlot, images }) => {
         const [hour, minute] = timeSlot.split(':');  
         const displayTime = `${hour.padStart(2, '0')}:${minute}`; 
         
