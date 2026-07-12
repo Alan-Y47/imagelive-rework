@@ -8,6 +8,7 @@ import imagedownload
 import imagemanage
 import index
 import facescan
+import stats
 from config import config
 
 
@@ -21,6 +22,7 @@ app.include_router(imagedownload.router)
 app.include_router(imagemanage.router)
 app.include_router(index.router)
 app.include_router(facescan.router)
+app.include_router(stats.router)
 
 # 根据部署配置允许前端和本地开发来源
 from fastapi.middleware.cors import CORSMiddleware
@@ -57,6 +59,7 @@ app.add_middleware(
 
 
 sql_connection = mysql_queries.connect()
+stats.ensure_stats_schema()
 
 
 @app.get("/")
