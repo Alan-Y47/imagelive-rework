@@ -103,7 +103,7 @@ function ImageUpload({ user }) {  // 从 withAuth 获取 user
                 <input
                     type="file"
                     multiple
-                    accept=".jpg,.png"
+                    accept=".jpg,.jpeg,.png,.heic,.heif,image/heic,image/heif"
                     style={{ display: 'none' }}
                     id="fileInput"
                     onChange={handleFileSelect}
