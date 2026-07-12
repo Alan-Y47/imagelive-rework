@@ -476,7 +476,270 @@ export default function ActivityPage() {
             }}
         >
             <Icon path={likedActivity ? mdiThumbUp : mdiThumbUpOutline} size={0.7} /> 
-         …2820 tokens truncated…erRadius: '4px'
+            <span>{activity.likes}</span>
+        </button>
+    );
+
+    const imageCard = (image) => (
+        <div 
+            key={image.id}
+            style={{
+                border: '1px solid #ddd',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                position: 'relative',
+                paddingTop: '100%',
+                backgroundColor: '#f8f9fa',
+                cursor: 'pointer' // 添加鼠标指针样式
+            }}
+        >
+            <img
+                src={`${config.backendUrl}${image.url}`}
+                alt={`活动图片 ${image.id}`}
+                onClick={() => router.push(`/imageview?activity=${router.query.activityPage}&imageId=${image.id}`)}
+                style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover'
+                }}
+            />
+            <button 
+                onClick={(e) => {
+                    e.stopPropagation(); // 阻止事件冒泡，避免触发图片点击
+                    handleLikeImage(image.id);
+                }}
+                disabled={likedImages.has(image.id)}
+                style={{
+                    position: 'absolute',
+                    bottom: '0.5rem',
+                    right: '0.5rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    padding: 'clamp(0.25rem, 1vw, 0.5rem) clamp(0.5rem, 2vw, 0.75rem)',
+                    backgroundColor: likedImages.has(image.id) ? 'rgba(108, 117, 125, 0.8)' : 'rgba(255, 255, 255, 0.8)',
+                    color: likedImages.has(image.id) ? 'white' : '#212529',
+                    border: 'none',
+                    borderRadius: '0.25rem',
+                    cursor: likedImages.has(image.id) ? 'default' : 'pointer',
+                    backdropFilter: 'blur(4px)',
+                    fontSize: 'clamp(0.75rem, 2vw, 0.875rem)'
+                }}
+            >
+                <Icon path={likedImages.has(image.id) ? mdiThumbUp : mdiThumbUpOutline} size={0.6} />
+                <span>{image.likes}</span>
+            </button>
+        </div>
+    );
+
+    // 添加点赞图片的函数
+    const handleLikeImage = async (imageId) => {
+        if (likedImages.has(imageId)) return; // 如果已经点赞过，直接返回
+
+        try {
+            const response = await fetch(
+                `${config.backendUrl}/likeimage?id=${imageId}`,
+                {
+                    method: 'GET',
+                    credentials: 'include',
+                    headers: {
+                        'Accept': 'application/json',
+                        'Content-Type': 'application/json',
+                        'isYouABrowser': 'yes'
+                    }
+                }
+            );
+
+            if (!response.ok) {
+                // throw new Error('点赞失败');
+                console.error('点赞失败');
+            }
+
+            const data = await response.json();
+            if (data.success) {
+                setImages(prevImages => 
+                    prevImages.map(img => 
+                        img.id === imageId 
+                            ? {...img, likes: img.likes + 1}
+                            : img
+                    )
+                );
+                setLikedImages(prev => new Set([...prev, imageId])); // 添加到已点赞集合
+            }
+        } catch (error) {
+            console.error('点赞失败:', error);
+        }
+    };
+
+    const getDisplayStyle = (mode) => {
+        switch (mode) {
+            case 'grid':
+                return {
+                    display: 'grid',
+                    gridTemplateColumns: `repeat(${columnsCount}, 1fr)`, // 使用用户选择的列数
+                    gap: '0.1vw',
+                    margin: '0 auto',
+                    width: '100%'
+                };
+            case 'timeline':
+                // 保持时间轴的样式不变
+                return {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.5cm',
+                    width: '100%',
+                    margin: '0 auto',
+                    '@media screen and (maxWidth: 14cm)': {
+                        gap: '0.3cm'
+                    }
+                };
+            default:
+                return {};
+        }
+    };
+    
+    const getSortedImages = (images, sortMode) => {
+        const sortedImages = [...images];
+        switch (sortMode) {
+            case 'timeAsc':
+                return sortedImages.sort((a, b) => new Date(a.upload_time) - new Date(b.upload_time));
+            case 'timeDesc':
+                return sortedImages.sort((a, b) => new Date(b.upload_time) - new Date(a.upload_time));
+            case 'likes':
+                return sortedImages.sort((a, b) => b.likes - a.likes);
+            default:
+                return sortedImages;
+        }
+    };
+
+    const groupImagesByTimeSlot = (images, sortMode) => {
+        const groups = {};
+        
+        images.forEach(image => {
+            const time = new Date(image.upload_time);
+            const hour = time.getHours();
+            const minute = time.getMinutes();
+            
+            // 根据排序模式决定取整方向
+            let nextHour = hour;
+            let roundedMinute = '00';
+            
+            if (sortMode === 'timeAsc') {
+                // 时间正序时向下取整
+                if (minute > 30) {
+                    roundedMinute = '30';
+                } else {
+                    roundedMinute = '00';
+                }
+            } else {
+                // 时间倒序时向上取整
+                if (minute <= 30) {
+                    roundedMinute = '30';
+                } else {
+                    nextHour = (hour + 1) % 24;
+                    roundedMinute = '00';
+                }
+            }
+            
+            const slotKey = `${nextHour}:${roundedMinute}`;
+            
+            if (!groups[slotKey]) {
+                groups[slotKey] = [];
+            }
+            groups[slotKey].push(image);
+        });
+        
+        return groups;
+    };
+
+    // 修改时间轴显示组件
+    const TimelineSection = ({ timeSlot, images }) => {
+        const [hour, minute] = timeSlot.split(':');  
+        const displayTime = `${hour.padStart(2, '0')}:${minute}`; 
+        
+        return (
+            <div style={{
+                position: 'relative',
+                marginBottom: '2rem',
+                width: '100%'
+            }}>
+                {/* 时间分隔线 */}
+                <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    margin: '30px 0',
+                    width: '100%'
+                }}>
+                    <div style={{
+                        height: '1px',
+                        backgroundColor: '#e9ecef',
+                        flex: 1
+                    }}/>
+                    <span style={{
+                        padding: '0 20px',
+                        color: '#666',
+                        fontSize: '0.9rem',
+                        whiteSpace: 'nowrap'
+                    }}>
+                        ——— {displayTime} ———
+                    </span>
+                    <div style={{
+                        height: '1px',
+                        backgroundColor: '#e9ecef',
+                        flex: 1
+                    }}/>
+                </div>
+                
+                {/* 图片网格 */}
+                <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '1rem',
+                padding: '1rem',
+                backgroundColor: 'white',
+                borderRadius: '0.5rem',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
+                '@media (max-width: 1200px)': {
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '0.5rem',
+                    padding: '0.5rem'
+                },
+                '@media (max-width: 768px)': {
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '0.25rem',
+                    padding: '0.25rem'
+                },
+                '@media (max-width: 480px)': {
+                    gridTemplateColumns: 'repeat(2, 1fr)',
+                    gap: '0.125rem',
+                    padding: '0.125rem'
+                }
+                }}>
+                   {images.map(image => (
+                    <div 
+                        key={image.id}
+                        style={{
+                            position: 'relative',
+                            paddingTop: '100%',
+                            cursor: 'pointer' // 添加鼠标指针样式
+                        }}
+                    >
+                        <img
+                            src={`${config.backendUrl}${image.url}`}
+                            alt={`活动图片 ${image.id}`}
+                            onClick={() => router.push(`/imageview?activity=${router.query.activityPage}&imageId=${image.id}`)}
+                            style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: '100%',
+                                height: '100%',
+                                objectFit: 'cover',
+                                borderRadius: '4px'
                             }}
                         />
                         <button 
