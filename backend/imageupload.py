@@ -7,10 +7,12 @@ from config import config
 from fastapi import Form, File, UploadFile
 import os
 import cv2
-from PIL import Image
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
 import io
 
 router = APIRouter()
+register_heif_opener()
 
 @router.post("/uploadImages")
 async def upload_images(
@@ -35,8 +37,19 @@ async def upload_images(
                         # 1. 获取文件内容和扩展名
                         contents = await file.read()
                         ext = os.path.splitext(file.filename)[1].lower()
-                        if ext not in ['.jpg', '.png']:
+                        if ext not in ['.jpg', '.jpeg', '.png', '.heic', '.heif']:
                             continue
+
+                        # Decode before creating a database record so corrupt files
+                        # do not leave orphan rows behind.
+                        image = ImageOps.exif_transpose(Image.open(io.BytesIO(contents)))
+                        image.load()
+                        storage_ext = '.jpg' if ext in ('.jpeg', '.heic', '.heif') else ext
+                        original_contents = contents
+                        if ext in ('.heic', '.heif'):
+                            converted = io.BytesIO()
+                            image.convert('RGB').save(converted, 'JPEG', quality=95)
+                            original_contents = converted.getvalue()
 
                         # 2. 在数据库中创建记录
                         query = """
@@ -58,15 +71,14 @@ async def upload_images(
                             # 3. 保存原始文件
                             file_path = os.path.join(
                                 config['imagefolder'], 
-                                f"{photo_id}{ext}"
+                                f"{photo_id}{storage_ext}"
                             )
                             with open(file_path, "wb") as f:
-                                f.write(contents)
+                                f.write(original_contents)
 
                             # 4. 生成并保存缩略图
                             try:
-                                # 从二进制数据读取图片
-                                img = Image.open(io.BytesIO(contents))
+                                img = image.copy()
                                 
                                 # 计算缩放比例
                                 max_size = 1024
@@ -80,6 +92,8 @@ async def upload_images(
                                     config['thumbnailfolder'],
                                     f"{photo_id}.webp"
                                 )
+                                if img.mode not in ('RGB', 'RGBA'):
+                                    img = img.convert('RGB')
                                 img.save(thumb_path, 'WEBP', quality=85)
                                 
                             except Exception as e:
