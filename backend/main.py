@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 import mysql_queries
 import login
 import account
@@ -7,10 +7,6 @@ import imageupload
 import imagedownload
 import imagemanage
 import index
-try:
-    import facescan
-except Exception:
-    facescan = None
 import stats
 from config import config
 
@@ -24,15 +20,6 @@ app.include_router(imageupload.router)
 app.include_router(imagedownload.router)
 app.include_router(imagemanage.router)
 app.include_router(index.router)
-if facescan is not None:
-    app.include_router(facescan.router)
-else:
-    @app.post("/compareFaces")
-    async def compare_faces_unavailable():
-        raise HTTPException(
-            status_code=503,
-            detail="人脸比对功能需要额外安装可选依赖，当前基础图片直播服务仍可正常使用。",
-        )
 app.include_router(stats.router)
 
 # 根据部署配置允许前端和本地开发来源
