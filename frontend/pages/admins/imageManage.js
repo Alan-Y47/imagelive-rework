@@ -244,7 +244,7 @@ function ImageManage({ user }) {  // 通过 props 接收 user
 
     // “选择活动” 复选框 按钮：确认选择
     return (
-        <div style={{ padding: '20px' }}>
+        <div className="legacy-admin-page image-admin-page" style={{ padding: '20px' }}>
         <h1 style={{ marginBottom: '20px' }}>图片管理</h1>
         
         {/* 活动选择部分 */}
