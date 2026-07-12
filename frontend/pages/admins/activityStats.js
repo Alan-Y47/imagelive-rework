@@ -20,6 +20,7 @@ function formatTraffic(bytes) {
 }
 
 function LineChart({ points, valueKey, color, valueFormatter }) {
+    const [hoveredIndex, setHoveredIndex] = useState(null);
     const width = 920;
     const height = 320;
     const padding = { top: 24, right: 24, bottom: 52, left: 72 };
@@ -36,11 +37,19 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
     const labelIndexes = points.length
         ? [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]
         : [];
+    const hoveredPoint = hoveredIndex === null ? null : points[hoveredIndex];
+    const handleMove = event => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        const clientX = event.clientX ?? event.touches?.[0]?.clientX;
+        if (clientX === undefined) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+        setHoveredIndex(Math.round(ratio * (points.length - 1)));
+    };
 
     return (
         <div className="chart-wrap">
             {points.length === 0 ? <div className="empty-state">暂无统计数据</div> : (
-                <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="项目统计折线图">
+                <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="项目统计折线图" onMouseMove={handleMove} onMouseLeave={() => setHoveredIndex(null)} onTouchMove={handleMove}>
                     <defs>
                         <linearGradient id={`area-${valueKey}`} x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0" stopColor={color} stopOpacity="0.28" />
@@ -59,6 +68,15 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
                     <path d={`${path} L ${xFor(points.length - 1)} ${padding.top + innerHeight} L ${padding.left} ${padding.top + innerHeight} Z`}
                         fill={`url(#area-${valueKey})`} />
                     <path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                    {hoveredPoint && <g className="chart-tooltip">
+                        <line x1={xFor(hoveredIndex)} x2={xFor(hoveredIndex)} y1={padding.top} y2={padding.top + innerHeight} stroke={color} strokeOpacity=".35" strokeDasharray="4 5" />
+                        <circle cx={xFor(hoveredIndex)} cy={yFor(values[hoveredIndex])} r="6" fill="#fff" stroke={color} strokeWidth="3" />
+                        <g transform={`translate(${Math.min(width - 210, Math.max(padding.left, xFor(hoveredIndex) - 92))} ${Math.max(8, yFor(values[hoveredIndex]) - 62)})`}>
+                            <rect width="184" height="48" rx="12" fill="#1d1b20" fillOpacity=".94" />
+                            <text x="12" y="19" fill="#fff" fontSize="12">{new Date(hoveredPoint.time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</text>
+                            <text x="12" y="37" fill="#eaddff" fontSize="14" fontWeight="700">{valueKey === 'viewers' ? `${Math.round(hoveredPoint[valueKey] || 0)} 人` : formatTraffic(hoveredPoint[valueKey] || 0)}</text>
+                        </g>
+                    </g>}
                     {labelIndexes.map(index => (
                         <text key={index} x={xFor(index)} y={height - 18}
                             textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
