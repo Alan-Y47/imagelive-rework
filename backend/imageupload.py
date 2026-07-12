@@ -6,7 +6,6 @@ import os
 from config import config
 from fastapi import Form, File, UploadFile
 import os
-import cv2
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 import io
