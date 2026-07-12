@@ -15,7 +15,8 @@ const pageMap = {
     accountManage: '账号管理',
     imageManage: '图片管理',
     imageUpload: '图片上传',
-    activityManage: '活动管理'
+    activityManage: '活动管理',
+    activityStats: '项目统计'
 };
 
 
@@ -88,9 +89,9 @@ function Admin({ user: authUser }) {  // 重命名 props 中的 user 为 authUse
 
     // 只在页面准备就绪后渲染实际内容
     return (
-        <div style={{ display: 'flex' }}>
-            <LeftNavBar setCurrentPage={setCurrentPage} />
-            <div style={{ flex: 1, padding: '20px' }}>
+        <div className="app-shell" style={{ display: 'flex' }}>
+            <LeftNavBar setCurrentPage={setCurrentPage} currentPage={currentPage} />
+            <div className="admin-content" style={{ flex: 1, padding: '20px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                         <span style={{ marginRight: '20px' }}>当前用户：{authUser}</span>
@@ -124,7 +125,7 @@ function Admin({ user: authUser }) {  // 重命名 props 中的 user 为 authUse
                     退出登录
                 </button>
                 </div>
-                <div style={{ flex: 1, position: 'relative', width: '100%', height: 'calc(100vh - 80px)' }}>
+                <div className="admin-frame-card" style={{ flex: 1, position: 'relative', width: '100%', height: 'calc(100vh - 80px)' }}>
                     {currentPage && (
                         <iframe
                             src={`/admins/${currentPage}`}
@@ -144,13 +145,13 @@ function Admin({ user: authUser }) {  // 重命名 props 中的 user 为 authUse
 }
 
 // 左侧竖直导航栏组件
-function LeftNavBar({ setCurrentPage }) {
+function LeftNavBar({ setCurrentPage, currentPage }) {
     const handleNavClick = (page) => {
         setCurrentPage(page);
     };
 
     return (
-        <div style={{
+        <div className="side-nav" style={{
             width: '200px',
             height: '100vh',
             backgroundColor: '#f0f0f0',
@@ -159,17 +160,20 @@ function LeftNavBar({ setCurrentPage }) {
             overflowY: 'auto'
         }}>
             <ul style={{ listStyle: 'none', padding: 0 }}>
-                <li onClick={() => handleNavClick('accountManage')} style={navItemStyle}>
+                <li onClick={() => handleNavClick('accountManage')} className={`nav-item ${currentPage === 'accountManage' ? 'active' : ''}`} style={navItemStyle}>
                     账号管理
                 </li>
-                <li onClick={() => handleNavClick('imageManage')} style={navItemStyle}>
+                <li onClick={() => handleNavClick('imageManage')} className={`nav-item ${currentPage === 'imageManage' ? 'active' : ''}`} style={navItemStyle}>
                     图片管理
                 </li>
-                <li onClick={() => handleNavClick('imageUpload')} style={navItemStyle}>
+                <li onClick={() => handleNavClick('imageUpload')} className={`nav-item ${currentPage === 'imageUpload' ? 'active' : ''}`} style={navItemStyle}>
                     图片上传
                 </li>
-                <li onClick={() => handleNavClick('activityManage')} style={navItemStyle}>
+                <li onClick={() => handleNavClick('activityManage')} className={`nav-item ${currentPage === 'activityManage' ? 'active' : ''}`} style={navItemStyle}>
                     活动管理
+                </li>
+                <li onClick={() => handleNavClick('activityStats')} className={`nav-item ${currentPage === 'activityStats' ? 'active' : ''}`} style={navItemStyle}>
+                    项目统计
                 </li>
             </ul>
         </div>
