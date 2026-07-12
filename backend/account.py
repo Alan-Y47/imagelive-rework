@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from jose import JWTError, jwt
 from datetime import datetime, timedelta
 import mysql_queries  
-from login import authenticate_user, authenticate_password, create_access_token
+from login import authenticate_user, authenticate_password, create_access_token, hash_password
 
 router = APIRouter()
 from pydantic import BaseModel
@@ -17,8 +17,10 @@ class PasswordChange(BaseModel):
 @router.post("/change-password")
 async def change_password(request: Request, password_data: PasswordChange):
     #为了防止sql注入，我们过滤所有的单引号，双引号和分号
-    new_password = password_data.newPassword.replace("'", "").replace('"', '').replace(';', '')
-    old_password = password_data.oldPassword.replace("'", "").replace('"', '').replace(';', '')
+    new_password = password_data.newPassword
+    old_password = password_data.oldPassword
+    if len(new_password) < 8:
+        raise HTTPException(status_code=400, detail="新密码至少需要 8 个字符")
     
     #检查cookie是否存在
     access_token = request.cookies.get("access_token") or request.cookies.get("jwt")
@@ -43,7 +45,7 @@ async def change_password(request: Request, password_data: PasswordChange):
     #更新密码
     query = "UPDATE users SET password = %s WHERE name = %s"
 
-    params = (new_password, payload["sub"])
+    params = (hash_password(new_password), payload["sub"])
     result = mysql_queries.query(mysql_queries.connection, query, params)
     if result:
         return {"success": "密码修改成功"}
@@ -176,7 +178,7 @@ async def accountList(request: Request):
                 # 获取用户列表，排除系统用户
                 query = """
                     SELECT name, auth FROM users 
-                    WHERE name NOT IN ('testuser')
+                    WHERE name NOT IN ('testuser', 'guest')
                     ORDER BY auth DESC, name ASC
                 """
                 result = mysql_queries.query(mysql_queries.connection, query)
@@ -213,12 +215,14 @@ async def adduser(request: Request):
                 username = user_data["username"]
                 password = user_data["password"]
                 auth = user_data["auth"]
+                if len(password) < 8:
+                    raise HTTPException(status_code=400, detail="密码至少需要 8 个字符")
                 #检查用户是否存在
                 if authenticate_user(username):
                     raise HTTPException(status_code=400, detail="用户已存在")
                 #添加用户
                 query = "INSERT INTO users (name, password, auth) VALUES (%s, %s, %s)"
-                params = (username, password, auth)
+                params = (username, hash_password(password), auth)
                 result = mysql_queries.query(mysql_queries.connection, query, params)
                 if result:
                     return {"success": "用户添加成功"}

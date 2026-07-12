@@ -1,115 +1,108 @@
+import io
+import os
+import secrets
+
 import mysql_queries
-from fastapi import APIRouter, HTTPException, Depends, Cookie , Request
 from account import get_user_auth
-from jose import JWTError, jwt
-import os
 from config import config
-from fastapi import Form, File, UploadFile
-import os
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from jose import JWTError, jwt
+from login import hash_password
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
-import io
 
 router = APIRouter()
 register_heif_opener()
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
+
+
+async def upload_identity(request: Request) -> tuple[str, str | None]:
+    """Return the logged-in uploader, or the safe anonymous guest identity."""
+    token = request.cookies.get("access_token") or request.cookies.get("jwt")
+    if token:
+        try:
+            username = jwt.decode(token, "secret", algorithms=["HS256"]).get("sub")
+            if username and await get_user_auth(username):
+                return username, await get_user_auth(username)
+        except JWTError:
+            pass
+
+    # photos.uploader has a foreign key to users. This account is never listed
+    # in administration and has a random bcrypt password, so it cannot log in.
+    mysql_queries.query(
+        mysql_queries.connection,
+        "INSERT INTO users (name, password, auth) VALUES ('guest', %s, 'user') "
+        "ON DUPLICATE KEY UPDATE name = name",
+        (hash_password(secrets.token_urlsafe(32)),),
+    )
+    return "guest", None
+
+
+def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: str) -> None:
+    storage_extension = ".jpg" if extension in {".jpeg", ".heic", ".heif"} else extension
+    with open(os.path.join(config["imagefolder"], f"{photo_id}{storage_extension}"), "wb") as target:
+        target.write(original)
+
+    thumbnail = image.copy()
+    ratio = 1024 / max(thumbnail.size)
+    if ratio < 1:
+        thumbnail = thumbnail.resize(tuple(int(size * ratio) for size in thumbnail.size), Image.Resampling.LANCZOS)
+    if thumbnail.mode not in ("RGB", "RGBA"):
+        thumbnail = thumbnail.convert("RGB")
+    thumbnail.save(os.path.join(config["thumbnailfolder"], f"{photo_id}.webp"), "WEBP", quality=85)
+
 
 @router.post("/uploadImages")
-async def upload_images(
-    request: Request,
-    files: list[UploadFile] = File(...),
-    activity_name: str = Form(...)
-):
-    # 确认请求用户有contributer或者admin的权限
-    access_token = request.cookies.get("access_token") or request.cookies.get("jwt")
-    if access_token is None:
-        raise HTTPException(status_code=400, detail="未登录")
-    try:
-        # 验证权限
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
-        username: str = payload.get("sub")
-        auth = await get_user_auth(username)
-        if auth is not None:
-            if auth == "contributer" or auth == "admin":
-                uploaded_files = []
-                for file in files:
-                    try:
-                        # 1. 获取文件内容和扩展名
-                        contents = await file.read()
-                        ext = os.path.splitext(file.filename)[1].lower()
-                        if ext not in ['.jpg', '.jpeg', '.png', '.heic', '.heif']:
-                            continue
+async def upload_images(request: Request, files: list[UploadFile] = File(...), activity_name: str = Form(...)):
+    if not mysql_queries.query(mysql_queries.connection, "SELECT 1 FROM activities WHERE name = %s", (activity_name,)):
+        raise HTTPException(status_code=404, detail="活动不存在")
 
-                        # Decode before creating a database record so corrupt files
-                        # do not leave orphan rows behind.
-                        image = ImageOps.exif_transpose(Image.open(io.BytesIO(contents)))
-                        image.load()
-                        storage_ext = '.jpg' if ext in ('.jpeg', '.heic', '.heif') else ext
-                        original_contents = contents
-                        if ext in ('.heic', '.heif'):
-                            converted = io.BytesIO()
-                            image.convert('RGB').save(converted, 'JPEG', quality=95)
-                            original_contents = converted.getvalue()
+    username, auth = await upload_identity(request)
+    state = "approved" if auth == "admin" else "justupload"
+    uploaded_files: list[int] = []
+    failed_files: list[str] = []
 
-                        # 2. 在数据库中创建记录
-                        query = """
-                            INSERT INTO photos (activity_name, uploader, state) 
-                            VALUES (%s, %s, 'justupload')
-                        """
-                        result = mysql_queries.query(
-                            mysql_queries.connection, 
-                            query, 
-                            (activity_name, username)
-                        )
-                        
-                        if result:
-                            # 获取插入记录的 ID
-                            query = "SELECT LAST_INSERT_ID()"
-                            result = mysql_queries.query(mysql_queries.connection, query)
-                            photo_id = result[0][0]
-                            
-                            # 3. 保存原始文件
-                            file_path = os.path.join(
-                                config['imagefolder'], 
-                                f"{photo_id}{storage_ext}"
-                            )
-                            with open(file_path, "wb") as f:
-                                f.write(original_contents)
+    for file in files:
+        filename = file.filename or "未命名文件"
+        extension = os.path.splitext(filename)[1].lower()
+        if extension not in ALLOWED_EXTENSIONS:
+            failed_files.append(filename)
+            continue
+        try:
+            contents = await file.read()
+            image = ImageOps.exif_transpose(Image.open(io.BytesIO(contents)))
+            image.load()
+            original = contents
+            if extension in {".heic", ".heif"}:
+                converted = io.BytesIO()
+                image.convert("RGB").save(converted, "JPEG", quality=95)
+                original = converted.getvalue()
 
-                            # 4. 生成并保存缩略图
-                            try:
-                                img = image.copy()
-                                
-                                # 计算缩放比例
-                                max_size = 1024
-                                ratio = max_size / max(img.size)
-                                if ratio < 1:  # 只有当图片大于1024时才需要缩放
-                                    new_size = tuple(int(dim * ratio) for dim in img.size)
-                                    img = img.resize(new_size, Image.Resampling.LANCZOS)
-                                
-                                # 保存为WebP格式
-                                thumb_path = os.path.join(
-                                    config['thumbnailfolder'],
-                                    f"{photo_id}.webp"
-                                )
-                                if img.mode not in ('RGB', 'RGBA'):
-                                    img = img.convert('RGB')
-                                img.save(thumb_path, 'WEBP', quality=85)
-                                
-                            except Exception as e:
-                                raise HTTPException(status_code=500, detail="无法生成缩略图，具体原因：" + str(e))
-                            
-                            uploaded_files.append(photo_id)
+            inserted = mysql_queries.query(
+                mysql_queries.connection,
+                "INSERT INTO photos (activity_name, uploader, state) VALUES (%s, %s, %s)",
+                (activity_name, username, state),
+            )
+            if not inserted:
+                failed_files.append(filename)
+                continue
+            photo_id = mysql_queries.query(mysql_queries.connection, "SELECT LAST_INSERT_ID()")[0][0]
+            try:
+                save_photo(photo_id, image, original, extension)
+            except Exception:
+                mysql_queries.query(mysql_queries.connection, "DELETE FROM photos WHERE id = %s", (photo_id,))
+                raise
+            uploaded_files.append(photo_id)
+        except Exception:
+            failed_files.append(filename)
 
-                    except Exception as e:
-                        print(f"处理文件 {file.filename} 时出错: {str(e)}")
-                        continue
-                if uploaded_files:
-                    return {"success": True, "uploaded_files": uploaded_files}
-                raise HTTPException(status_code=400, detail="没有文件上传成功")
-
-            raise HTTPException(status_code=400, detail="权限不足")
-        raise HTTPException(status_code=400, detail="用户不存在")
-    except JWTError:
-        raise HTTPException(status_code=400, detail="未登录")
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    if not uploaded_files:
+        raise HTTPException(status_code=400, detail="没有可上传的有效图片，请使用 JPG、PNG、HEIC 或 HEIF 格式")
+    message = "上传成功，照片已直接公开" if state == "approved" else "上传成功，请等待管理员审核"
+    return {
+        "success": True,
+        "uploaded_files": uploaded_files,
+        "failed_files": failed_files,
+        "requires_review": state != "approved",
+        "message": message,
+    }
