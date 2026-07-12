@@ -1,6 +1,7 @@
 import { AuthProvider } from '../contexts/AuthContext';
 import Head from 'next/head';
 import config from '../config'
+import '../styles/globals.css';
 
 function MyApp({ Component, pageProps }) {
     return (
