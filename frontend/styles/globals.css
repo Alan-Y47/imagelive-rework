@@ -157,3 +157,22 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .photo-lightbox-stage.is-zoomed { display:block; }.photo-lightbox-stage.is-zoomed img { max-width:none; max-height:none; width:max(1300px,150vw); height:auto; cursor:zoom-out; }
 @media (max-width:820px) { .photo-lightbox-stage img { max-height:calc(100dvh - 172px); } .album-controls .columns-control { display:none; }.admin-credit-footer { margin:0 16px; }.photo-lightbox-bar { min-height:64px; flex-wrap:wrap; }.photo-lightbox-bar > span { order:3; width:100%; }.photo-lightbox-bar > div { margin-left:auto; }.photo-lightbox .photo-zoom-toggle { display:none; }.photo-lightbox-stage { padding:12px; }.photo-lightbox-stage.is-zoomed img { width:180vw; } }
 @media (max-width:520px) { .photo-lightbox-bar > div .primary-button { padding:9px 10px; }.photo-lightbox-bar > div .primary-button svg { display:none; }.site-credit-footer { font-size:12px; padding:26px 16px; } }
+
+
+/* Keep the administrative footer in the workspace flow, beneath its iframe. */
+.admin-workspace { min-height:100vh; display:flex; flex-direction:column; }
+.admin-workspace .admin-credit-footer { margin:26px 0 0; border-top:1px solid rgba(121,116,126,.16); }
+
+/* Safari with viewport-fit=cover: paint and respect the dynamic top safe area. */
+.album-page { min-height:100dvh; }
+@supports (padding: max(0px)) {
+  .album-hero { min-height:calc(330px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top); }
+  .album-back { top:calc(env(safe-area-inset-top) + 22px); }
+}
+@media (max-width:820px) {
+  .admin-workspace .admin-credit-footer { margin:22px 0 0; }
+  @supports (padding: max(0px)) {
+    .album-hero { min-height:calc(470px + env(safe-area-inset-top)); }
+    .album-back { top:calc(env(safe-area-inset-top) + 16px); }
+  }
+}
