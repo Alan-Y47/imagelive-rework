@@ -5,6 +5,7 @@ const GRANULARITIES = [
     ['1m', '1 分钟'], ['5m', '5 分钟'], ['30m', '30 分钟'],
     ['1h', '1 小时'], ['6h', '6 小时'], ['1d', '1 天']
 ];
+const DAY = 24 * 60 * 60 * 1000;
 
 const apiFetch = (path, options = {}) => fetch(`${config.backendUrl}${path}`, {
     credentials: 'include',
@@ -19,36 +20,70 @@ function formatTraffic(bytes) {
     return `${Math.round(bytes)} B`;
 }
 
-function LineChart({ points, valueKey, color, valueFormatter }) {
+function niceMaximum(value) {
+    if (value <= 1) return 1;
+    const magnitude = 10 ** Math.floor(Math.log10(value));
+    const normalized = value / magnitude;
+    const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    return step * magnitude;
+}
+
+function spacedIndexes(length, desired = 5) {
+    if (!length) return [];
+    if (length === 1) return [0];
+    const count = Math.min(desired, length);
+    return [...new Set(Array.from({ length: count }, (_, index) =>
+        Math.round(index * (length - 1) / (count - 1))
+    ))];
+}
+
+function timeLabel(time, span, grain, detailed = false) {
+    const date = new Date(time);
+    const includeYear = span >= 365 * DAY;
+    const includeTime = detailed || (grain !== '1d' && span < 7 * DAY);
+    return new Intl.DateTimeFormat('zh-CN', {
+        ...(includeYear ? { year: 'numeric' } : {}),
+        month: 'numeric',
+        day: 'numeric',
+        ...(includeTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {})
+    }).format(date);
+}
+
+function LineChart({ points, valueKey, color, valueFormatter, grain }) {
     const [hoveredIndex, setHoveredIndex] = useState(null);
     const width = 920;
     const height = 320;
     const padding = { top: 24, right: 24, bottom: 52, left: 72 };
     const values = points.map(point => Number(point[valueKey] || 0));
-    const maximum = Math.max(...values, 1);
+    const times = points.map(point => new Date(point.time).getTime());
+    const firstTime = times[0] || Date.now();
+    const lastTime = times[times.length - 1] || firstTime;
+    const timeSpan = Math.max(1, lastTime - firstTime);
+    const maximum = niceMaximum(Math.max(...values, 0) * 1.08);
     const innerWidth = width - padding.left - padding.right;
     const innerHeight = height - padding.top - padding.bottom;
-    const xFor = index => padding.left + (points.length <= 1 ? 0 : index * innerWidth / (points.length - 1));
+    const xFor = index => padding.left + (times.length <= 1 ? innerWidth / 2 : ((times[index] - firstTime) / timeSpan) * innerWidth);
     const yFor = value => padding.top + innerHeight - (value / maximum) * innerHeight;
     const path = points.map((point, index) =>
         `${index === 0 ? 'M' : 'L'} ${xFor(index).toFixed(2)} ${yFor(values[index]).toFixed(2)}`
     ).join(' ');
     const ticks = [0, .25, .5, .75, 1];
-    const labelIndexes = points.length
-        ? [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])]
-        : [];
+    const labelIndexes = spacedIndexes(points.length);
     const hoveredPoint = hoveredIndex === null ? null : points[hoveredIndex];
     const handleMove = event => {
         const clientX = event.clientX ?? event.touches?.[0]?.clientX;
-        const clientY = event.clientY ?? event.touches?.[0]?.clientY;
-        if (clientX === undefined || clientY === undefined || points.length === 0) return;
+        if (clientX === undefined || points.length === 0) return;
         const svg = event.currentTarget;
         const svgPoint = svg.createSVGPoint();
         svgPoint.x = clientX;
-        svgPoint.y = clientY;
+        svgPoint.y = event.clientY ?? event.touches?.[0]?.clientY ?? 0;
         const point = svgPoint.matrixTransform(svg.getScreenCTM().inverse());
-        const ratio = Math.max(0, Math.min(1, (point.x - padding.left) / innerWidth));
-        setHoveredIndex(Math.round(ratio * (points.length - 1)));
+        const targetTime = firstTime + Math.max(0, Math.min(1, (point.x - padding.left) / innerWidth)) * timeSpan;
+        let closest = 0;
+        for (let index = 1; index < times.length; index += 1) {
+            if (Math.abs(times[index] - targetTime) < Math.abs(times[closest] - targetTime)) closest = index;
+        }
+        setHoveredIndex(closest);
     };
 
     return (
@@ -70,7 +105,7 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
                             </text>
                         </g>;
                     })}
-                    <path d={`${path} L ${xFor(points.length - 1)} ${padding.top + innerHeight} L ${padding.left} ${padding.top + innerHeight} Z`}
+                    <path d={`${path} L ${xFor(points.length - 1)} ${padding.top + innerHeight} L ${xFor(0)} ${padding.top + innerHeight} Z`}
                         fill={`url(#area-${valueKey})`} />
                     <path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
                     {hoveredPoint && <g className="chart-tooltip">
@@ -78,7 +113,7 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
                         <circle cx={xFor(hoveredIndex)} cy={yFor(values[hoveredIndex])} r="6" fill="#fff" stroke={color} strokeWidth="3" />
                         <g transform={`translate(${Math.min(width - 210, Math.max(padding.left, xFor(hoveredIndex) - 92))} ${Math.max(8, yFor(values[hoveredIndex]) - 62)})`}>
                             <rect width="184" height="48" rx="12" fill="#1d1b20" fillOpacity=".94" />
-                            <text x="12" y="19" fill="#fff" fontSize="12">{new Date(hoveredPoint.time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</text>
+                            <text x="12" y="19" fill="#fff" fontSize="12">{timeLabel(hoveredPoint.time, timeSpan, grain, true)}</text>
                             <text x="12" y="37" fill="#eaddff" fontSize="14" fontWeight="700">{valueKey === 'viewers' ? `${Math.round(hoveredPoint[valueKey] || 0)} 人` : formatTraffic(hoveredPoint[valueKey] || 0)}</text>
                         </g>
                     </g>}
@@ -86,7 +121,7 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
                         <text key={index} x={xFor(index)} y={height - 18}
                             textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
                             className="chart-label">
-                            {new Date(points[index].time).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            {timeLabel(points[index].time, timeSpan, grain)}
                         </text>
                     ))}
                 </svg>
@@ -160,7 +195,7 @@ export default function ActivityStats() {
     return (
         <main className="stats-page page-enter">
             <div className="page-heading">
-                <div><span className="eyebrow">ANALYTICS</span><h1>项目统计</h1><p>查看访问趋势、资源流量并管理单用户下载速度。</p></div>
+                <div><span className="eyebrow">ANALYTICS</span><h1>项目统计</h1><p>图表按真实数据范围展示，并按所选粒度自动限制时间窗口。</p></div>
                 <label className="project-picker">项目
                     <select value={selectedActivity} onChange={event => setSelectedActivity(event.target.value)}>
                         {activities.map(activity => <option key={activity[0]} value={activity[0]}>{activity[1]}（{activity[0]}）</option>)}
@@ -177,13 +212,13 @@ export default function ActivityStats() {
 
             <section className="chart-card">
                 <div className="card-heading"><div><span className="metric-dot viewer" /><h2>{selectedLabel || '项目'}观看人数</h2></div>{loading && <span>更新中…</span>}</div>
-                <LineChart points={viewerPoints} valueKey="viewers" color="#6750a4" valueFormatter={value => String(Math.round(value))} />
+                <LineChart points={viewerPoints} valueKey="viewers" color="#6750a4" valueFormatter={value => String(Math.round(value))} grain={viewerGrain} />
                 <GrainButtons value={viewerGrain} onChange={setViewerGrain} />
             </section>
 
             <section className="chart-card">
                 <div className="card-heading"><div><span className="metric-dot traffic" /><h2>{selectedLabel || '项目'}消耗流量</h2></div>{loading && <span>更新中…</span>}</div>
-                <LineChart points={trafficPoints} valueKey="traffic_bytes" color="#006c4c" valueFormatter={formatTraffic} />
+                <LineChart points={trafficPoints} valueKey="traffic_bytes" color="#006c4c" valueFormatter={formatTraffic} grain={trafficGrain} />
                 <GrainButtons value={trafficGrain} onChange={setTrafficGrain} />
             </section>
         </main>
