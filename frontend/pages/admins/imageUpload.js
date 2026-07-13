@@ -1,223 +1,44 @@
-import { useEffect, useState } from 'react';
-// import { useRouter } from 'next/router';
-// import { useAuth } from '../../contexts/AuthContext';
+import { useEffect, useRef, useState } from 'react';
 import config from '../../config';
 import withAuth from '../../contexts/withAuth';
 
+const fetchActivities = () => fetch(`${config.backendUrl}/getActivities`, { credentials: 'include' }).then(response => response.json()).then(data => data.activities.map(([activityName, activityLabel]) => ({ activityName, activityLabel: activityLabel || activityName })));
+const uploadImages = formData => fetch(`${config.backendUrl}/uploadImages`, { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' }, body: formData }).then(response => response.json());
 
-function ImageUpload({ user }) {  // 从 withAuth 获取 user
+function ImageUpload() {
     const [activities, setActivities] = useState([]);
     const [selectedActivity, setSelectedActivity] = useState('');
     const [selectedFiles, setSelectedFiles] = useState([]);
-    const [previewUrls, setPreviewUrls] = useState([]);
-
-
-    // 获取活动列表
-    useEffect(() => {
-        fetchActivities().then(data => setActivities(data));
-    }, []);
-
-    // 清理预览URL
-    useEffect(() => {
-        return () => {
-            previewUrls.forEach(url => URL.revokeObjectURL(url));
-        };
-    }, [previewUrls]);
-
-    // 如果页面未准备好，显示加载状态
-    // if (!pageReady) {
-    //     return (
-    //         <div style={{
-    //             display: 'flex',
-    //             justifyContent: 'center',
-    //             alignItems: 'center',
-    //             height: '100vh',
-    //             fontSize: '1.2rem',
-    //             color: '#666'
-    //         }}>
-    //             正在加载...
-    //         </div>
-    //     );
-    // }
-
-    // 获取活动列表
-    // useEffect(() => {
-    //     fetchActivities().then(data => setActivities(data));
-    // }, []);
-
-    // 处理文件选择
-    const handleFileSelect = (event) => {
-        const files = Array.from(event.target.files);
-        setSelectedFiles(files);
-        
-        // 生成预览URL
-        const urls = files.map(file => URL.createObjectURL(file));
-        setPreviewUrls(urls);
+    const [previews, setPreviews] = useState([]);
+    const [status, setStatus] = useState('');
+    const [uploading, setUploading] = useState(false);
+    const inputRef = useRef(null);
+    useEffect(() => { fetchActivities().then(setActivities).catch(() => setStatus('活动列表加载失败。')); }, []);
+    useEffect(() => () => previews.forEach(item => URL.revokeObjectURL(item.url)), [previews]);
+    const choose = files => {
+        const next = Array.from(files || []);
+        previews.forEach(item => URL.revokeObjectURL(item.url));
+        setSelectedFiles(next);
+        setPreviews(next.map(file => ({ file, url: URL.createObjectURL(file) })));
+        setStatus('');
     };
-
-    // 处理文件上传
-    const handleUpload = async () => {
-        if (!selectedActivity) {
-            alert('请选择活动');
-            return;
-        }
-        if (selectedFiles.length === 0) {
-            alert('请选择要上传的图片');
-            return;
-        }
-
-        const formData = new FormData();
-        selectedFiles.forEach(file => {
-            formData.append('files', file);
-        });
-        formData.append('activity_name', selectedActivity);
-
+    const upload = async () => {
+        if (!selectedActivity) return setStatus('请先选择图片所属的活动。');
+        if (!selectedFiles.length) return setStatus('请先选择要上传的图片。');
+        setUploading(true); setStatus('');
+        const body = new FormData();
+        selectedFiles.forEach(file => body.append('files', file));
+        body.append('activity_name', selectedActivity);
         try {
-            const response = await uploadImages(formData);
-            if (response.success) {
-                alert('上传成功！');
-                // 清理预览和选择的文件
-                setSelectedFiles([]);
-                setPreviewUrls([]);
-                document.getElementById('fileInput').value = '';
-            } else {
-                alert('上传失败：' + (response.detail || '未知错误'));
-            }
-        } catch (error) {
-            alert('上传失败：' + error.message);
-        }
+            const result = await uploadImages(body);
+            if (!result.success) throw new Error(result.detail || '未知错误');
+            setStatus(`已成功上传 ${selectedFiles.length} 张图片。`);
+            previews.forEach(item => URL.revokeObjectURL(item.url));
+            setSelectedFiles([]); setPreviews([]);
+            if (inputRef.current) inputRef.current.value = '';
+        } catch (error) { setStatus(`上传失败：${error.message}`); }
+        finally { setUploading(false); }
     };
-
-    // 组件卸载时清理预览URL
-    // useEffect(() => {
-    //     return () => {
-    //         previewUrls.forEach(url => URL.revokeObjectURL(url));
-    //     };
-    // }, [previewUrls]);
-
-    return (
-        <div className="legacy-admin-page upload-admin-page" style={{ padding: '20px' }}>
-            <h1>图片上传</h1>
-            
-            <div style={{ marginBottom: '20px' }}>
-                <input
-                    type="file"
-                    multiple
-                    accept=".jpg,.jpeg,.png,.heic,.heif,image/heic,image/heif"
-                    style={{ display: 'none' }}
-                    id="fileInput"
-                    onChange={handleFileSelect}
-                />
-                <button
-                    onClick={() => document.getElementById('fileInput').click()}
-                    style={{
-                        padding: '10px 20px',
-                        backgroundColor: '#4CAF50',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer'
-                    }}
-                >
-                    选择图片
-                </button>
-            </div>
-    
-            <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-                gap: '20px',
-                marginBottom: '20px'
-            }}>
-                {previewUrls.map((url, index) => (
-                    <div key={index} style={{
-                        position: 'relative',
-                        paddingTop: '100%',
-                        border: '1px solid #ddd',
-                        borderRadius: '4px',
-                        overflow: 'hidden'
-                    }}>
-                        <img
-                            src={url}
-                            alt={`预览图 ${index + 1}`}
-                            style={{
-                                position: 'absolute',
-                                top: 0,
-                                left: 0,
-                                width: '100%',
-                                height: '100%',
-                                objectFit: 'cover'
-                            }}
-                        />
-                    </div>
-                ))}
-            </div>
-    
-            <div style={{ marginBottom: '20px' }}>
-                <label style={{ marginRight: '10px' }}>选择所属活动：</label>
-                <select
-                    value={selectedActivity}
-                    onChange={(e) => setSelectedActivity(e.target.value)}
-                    style={{
-                        padding: '8px',
-                        borderRadius: '4px',
-                        border: '1px solid #ddd',
-                        width: '200px'
-                    }}
-                >
-                    <option value="">请选择活动</option>
-                    {activities.map(({ activityName, activityLabel }) => (
-                        <option key={activityName} value={activityName}>
-                            {activityLabel}
-                        </option>
-                    ))}
-                </select>
-            </div>
-    
-            <button
-                onClick={handleUpload}
-                style={{
-                    padding: '10px 20px',
-                    backgroundColor: '#007bff',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer'
-                }}
-            >
-                确认上传
-            </button>
-        </div>
-    );
+    return <main className="admin-page page-enter upload-layout"><header className="admin-page-header"><div><span className="eyebrow">MEDIA INTAKE</span><h1>图片上传</h1><p>选择活动后批量上传 JPG、PNG、HEIC 或 HEIF 图片。</p></div></header><section className="management-card"><div className="upload-toolbar"><label className="form-field">所属活动<select className="upload-activity-select" value={selectedActivity} onChange={event => setSelectedActivity(event.target.value)}><option value="">请选择活动</option>{activities.map(activity => <option key={activity.activityName} value={activity.activityName}>{activity.activityLabel}</option>)}</select></label><button className="primary-button" disabled={uploading || !selectedFiles.length} onClick={upload}>{uploading ? '上传中…' : `上传${selectedFiles.length ? `（${selectedFiles.length}）` : ''}`}</button></div><label className="upload-dropzone"><input ref={inputRef} type="file" multiple accept=".jpg,.jpeg,.png,.heic,.heif,image/heic,image/heif" onChange={event => choose(event.target.files)} /><span><strong>{selectedFiles.length ? `已选择 ${selectedFiles.length} 张图片` : '选择图片或拖入此处'}</strong><small>支持多选；上传前可在下方预览。</small></span></label>{status && <p className={`upload-status ${status.startsWith('已成功') ? 'success' : 'error'}`}>{status}</p>}</section>{previews.length > 0 && <section className="management-card"><div className="management-card-head"><div><h2>上传预览</h2><p>共 {previews.length} 张，确认活动无误后提交。</p></div><button className="text-button" onClick={() => choose([])}>清空</button></div><div className="preview-grid">{previews.map(({ file, url }) => <div className="preview-tile" key={url}><img src={url} alt={file.name} /><span>{file.name}</span></div>)}</div></section>}</main>;
 }
-
-function uploadImages(formData) {
-    return fetch(`${config.backendUrl}/uploadImages`, {
-        method: 'POST',
-        credentials: 'include',  // 添加这行以发送cookie
-        headers: {
-            'Accept': 'application/json',
-        },
-        body: formData
-    })
-    .then(response => response.json());
-}
-
-
-function fetchActivities() {
-    return fetch(`${config.backendUrl}/getActivities`, {
-        method: 'GET',
-        credentials: 'include',  // 添加这行以发送cookie
-        headers: {
-            'Accept': 'application/json',
-            'Content-Type': 'application/json',
-        },
-    })
-    .then(response => response.json())
-    .then(data => data.activities.map(([name, label]) => ({ 
-        activityName: name, 
-        activityLabel: label || name 
-    })));
-}
-
 export default withAuth(ImageUpload);
