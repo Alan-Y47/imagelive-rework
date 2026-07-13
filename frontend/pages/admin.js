@@ -29,7 +29,7 @@ function Admin({ user }) {
     };
     return <main className="admin-shell page-enter">
         <aside className="admin-sidebar"><div className="admin-brand"><img src={config.logopath} alt="" /><div><strong>ImageLive</strong><span>管理工作台</span></div></div><nav>{pages.map(([id, label, icon]) => <button key={id} className={currentPage === id ? 'nav-item active' : 'nav-item'} onClick={() => setCurrentPage(id)}><Icon path={icon} size={.85} />{label}</button>)}</nav><div className="admin-user"><span>已登录为</span><strong>{user}</strong><button className="text-button" onClick={logout}><Icon path={mdiLogout} size={.75} />退出登录</button></div></aside>
-        <section className="admin-workspace"><header><div><span className="eyebrow">WORKSPACE</span><h1>{pages.find(item => item[0] === currentPage)?.[1]}</h1></div><span className="admin-mobile-user">{user}</span></header><div className="admin-frame-card"><iframe title="管理内容" src={`/admins/${currentPage}`} /></div></section><SiteFooter className="admin-credit-footer" />
+        <section className="admin-workspace"><header><div><span className="eyebrow">WORKSPACE</span><h1>{pages.find(item => item[0] === currentPage)?.[1]}</h1></div><span className="admin-mobile-user">{user}</span></header><div className="admin-frame-card"><iframe title="管理内容" src={`/admins/${currentPage}`} /></div><SiteFooter className="admin-credit-footer" /></section>
     </main>;
 }
 
