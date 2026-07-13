@@ -57,7 +57,7 @@ function CoverEditor({ name, label, onDone }) {
     </>;
 }
 
-function ActivityCard({ activity, refresh }) {
+function ActivityCard({ activity, refresh, coverRevision }) {
     const [draft, setDraft] = useState(activity);
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
@@ -82,7 +82,7 @@ function ActivityCard({ activity, refresh }) {
     };
 
     return <article className="activity-admin-card">
-        <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}`} alt="" onError={event => event.currentTarget.style.display = 'none'} /><span>{activity[1] || activity[0]}</span></div>
+        <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}&v=${coverRevision}`} alt="" onError={event => event.currentTarget.style.display = 'none'} /><span>{activity[1] || activity[0]}</span></div>
         <div className="activity-card-body">
             {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}<input type={fieldNames[index] === 'date' ? 'date' : (index > 3 ? 'number' : 'text')} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} /></label>)}</div> : <><h2>{activity[1] || activity[0]}</h2><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>♡ {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
             <div className="card-actions"><CoverEditor name={activity[0]} label={activity[1]} onDone={refresh} />{editing ? <><button className="text-button" onClick={() => { setDraft(activity); setEditing(false); }}>取消</button><button className="primary-button" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存信息'}</button></> : <><button className="soft-button" onClick={() => setEditing(true)}>编辑信息</button><button className="danger-button" onClick={remove}>删除</button></>}</div>
@@ -110,10 +110,11 @@ function AddActivity({ refresh }) {
 function ActivityManage() {
     const [activities, setActivities] = useState([]);
     const [query, setQuery] = useState('');
-    const refresh = async () => { const response = await api('/getActivities'); const data = await response.json(); setActivities(data.activities || []); };
+    const [coverRevision, setCoverRevision] = useState(Date.now());
+    const refresh = async () => { const response = await api('/getActivities'); const data = await response.json(); setActivities(data.activities || []); setCoverRevision(Date.now()); };
     useEffect(() => { refresh().catch(() => alert('活动列表加载失败')); }, []);
     const visible = useMemo(() => activities.filter(item => `${item[0]} ${item[1]} ${item[3]}`.toLowerCase().includes(query.toLowerCase())), [activities, query]);
-    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与公开展示。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
+    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与公开展示。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} coverRevision={coverRevision} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
 }
 
 export default withAuth(ActivityManage);
