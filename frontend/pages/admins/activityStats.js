@@ -39,10 +39,15 @@ function LineChart({ points, valueKey, color, valueFormatter }) {
         : [];
     const hoveredPoint = hoveredIndex === null ? null : points[hoveredIndex];
     const handleMove = event => {
-        const bounds = event.currentTarget.getBoundingClientRect();
         const clientX = event.clientX ?? event.touches?.[0]?.clientX;
-        if (clientX === undefined) return;
-        const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+        const clientY = event.clientY ?? event.touches?.[0]?.clientY;
+        if (clientX === undefined || clientY === undefined || points.length === 0) return;
+        const svg = event.currentTarget;
+        const svgPoint = svg.createSVGPoint();
+        svgPoint.x = clientX;
+        svgPoint.y = clientY;
+        const point = svgPoint.matrixTransform(svg.getScreenCTM().inverse());
+        const ratio = Math.max(0, Math.min(1, (point.x - padding.left) / innerWidth));
         setHoveredIndex(Math.round(ratio * (points.length - 1)));
     };
 
