@@ -51,7 +51,7 @@ function AccountManage({ user }) {  // 从 withAuth 获取 user
 
     // 只在页面准备就绪后渲染实际内容
     return (
-        <div>
+        <div className="legacy-admin-page account-admin-page">
         <h1>账号管理</h1>
         <button 
             onClick={() => setShowChangePassword(!showChangePassword)}

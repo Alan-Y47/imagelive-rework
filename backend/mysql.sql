@@ -40,6 +40,32 @@ CREATE TABLE `activities` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Application settings and per-minute project statistics
+--
+
+DROP TABLE IF EXISTS `activity_stats`;
+DROP TABLE IF EXISTS `app_settings`;
+CREATE TABLE `app_settings` (
+  `setting_key` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `setting_value` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`setting_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO `app_settings` (`setting_key`, `setting_value`)
+VALUES ('download_limit_mbps', '50');
+
+CREATE TABLE `activity_stats` (
+  `activity_name` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bucket_time` datetime NOT NULL,
+  `viewers` bigint unsigned NOT NULL DEFAULT '0',
+  `traffic_bytes` bigint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`activity_name`, `bucket_time`),
+  CONSTRAINT `activity_stats_activity_fk` FOREIGN KEY (`activity_name`)
+    REFERENCES `activities` (`name`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
 -- Table structure for table `photos`
 --
 

@@ -1,166 +1,108 @@
-from fastapi import APIRouter, HTTPException, Depends, Cookie , Request
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from fastapi.responses import JSONResponse
-from jose import JWTError, jwt
 from datetime import datetime, timedelta
-import mysql_queries  
+import hmac
 import time
-from fastapi.middleware.cors import CORSMiddleware
+
+import bcrypt
+import mysql_queries
 from config import config
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.security import OAuth2PasswordRequestForm
+from jose import JWTError, jwt
 
 router = APIRouter()
 
 
+def hash_password(password: str) -> str:
+    """Return a bcrypt hash suitable for storage in the users table."""
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
-#使用OAuth2PasswordBearer类，jwt算法
 
-#检查用户是否存在
-def authenticate_user(username: str):
-    query = "SELECT * FROM users WHERE name = %s"
-    params = (username,)
-    result = mysql_queries.query(mysql_queries.connection, query, params)
-    if result:
-        return True
-    return False
+def is_bcrypt_hash(value: str) -> bool:
+    return value.startswith(("$2a$", "$2b$", "$2y$"))
 
-    
-#检查密码是否正确
-def authenticate_password(username: str, password: str):
-    query = "SELECT * FROM users WHERE name = %s AND password = %s"
-    params = (username, password)
-    result = mysql_queries.query(mysql_queries.connection, query, params)
-    if result:
-        return True
-    return False
 
-#生成token
-def create_access_token(data: dict, expires_delta: timedelta = None):
+def authenticate_user(username: str) -> bool:
+    result = mysql_queries.query(mysql_queries.connection, "SELECT 1 FROM users WHERE name = %s", (username,))
+    return bool(result)
+
+
+def authenticate_password(username: str, password: str) -> bool:
+    """Verify bcrypt passwords and transparently upgrade legacy plaintext rows."""
+    result = mysql_queries.query(mysql_queries.connection, "SELECT password FROM users WHERE name = %s", (username,))
+    if not result:
+        return False
+    stored_password = result[0][0] or ""
+    if is_bcrypt_hash(stored_password):
+        try:
+            return bcrypt.checkpw(password.encode("utf-8"), stored_password.encode("utf-8"))
+        except (ValueError, TypeError):
+            return False
+    if not hmac.compare_digest(stored_password, password):
+        return False
+    # Existing releases stored plaintext. Upgrade only after a valid login,
+    # which avoids resetting a password that the server cannot know.
+    mysql_queries.query(
+        mysql_queries.connection,
+        "UPDATE users SET password = %s WHERE name = %s",
+        (hash_password(password), username),
+    )
+    return True
+
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=15)
-    to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, "secret", algorithm="HS256")
-    return encoded_jwt
+    to_encode.update({"exp": datetime.utcnow() + (expires_delta or timedelta(minutes=15))})
+    return jwt.encode(to_encode, "secret", algorithm="HS256")
 
 
-# 添加最后一次登录时间记录，防止暴力破解
-last_login_attempt = {}  # 用户名: 最后登录时间
+last_login_attempt: dict[str, float] = {}
+
 
 @router.post("/login")
 async def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends()):
-    # 检查登录频率
-    username = form_data.username.replace("'", "").replace('"', '').replace(';', '')
-    current_time = time.time()
-    
-    if username in last_login_attempt:
-        time_elapsed = current_time - last_login_attempt[username]
-        if time_elapsed < 5:  # 如果距离上次登录不到1秒
-            raise HTTPException(
-                status_code=429, 
-                detail=f"请求过于频繁，请等待 {5 - time_elapsed:.1f} 秒后重试"
-            )
-    
-    # 更新最后登录时间
-    last_login_attempt[username] = current_time
-    
-    #为了防止sql注入，我们过滤所有的单引号，双引号和分号
-    form_data.username = form_data.username.replace("'", "").replace('"', '').replace(';', '')
-    form_data.password = form_data.password.replace("'", "").replace('"', '').replace(';', '')
-    #检查用户是否存在
-    if not authenticate_user(form_data.username):
-        raise HTTPException(status_code=400, detail="用户不存在")
-    #检查密码是否正确
-    if not authenticate_password(form_data.username, form_data.password):
+    username = form_data.username.strip()
+    now = time.time()
+    if (last_attempt := last_login_attempt.get(username)) and now - last_attempt < 5:
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+    last_login_attempt[username] = now
+    if not authenticate_user(username) or not authenticate_password(username, form_data.password):
         raise HTTPException(status_code=400, detail="用户名或密码错误")
-    #生成token
-    access_token_expires = timedelta(minutes=30)
-    access_token = create_access_token(
-        data={"sub": form_data.username}, expires_delta=access_token_expires
-    )
-    response = JSONResponse(content={
-        "access_token": access_token, 
-        "token_type": "bearer",
-        "username": form_data.username
-    })
+
+    token = create_access_token({"sub": username}, timedelta(minutes=30))
+    response = JSONResponse(content={"access_token": token, "token_type": "bearer", "username": username})
     origin = request.headers.get("origin")
     if origin:
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
-    
     response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        samesite="none",    # 跨站请求必须设置为 none
-        path="/",
-        domain=config["domain"],
-        secure=True,         # 跨站请求必须设置为 true
-        max_age=1800
+        key="access_token", value=token, httponly=True, samesite="none", path="/",
+        domain=config["domain"], secure=True, max_age=1800,
     )
     return response
 
+
 @router.get("/check-login")
 async def check_login(request: Request):
-    # 尝试获取 access_token
-    access_token = request.cookies.get("access_token")
-    
-    # 检查 cookie 是否存在或为空
-    if not access_token or access_token == "":
+    token = request.cookies.get("access_token") or request.cookies.get("jwt")
+    if not token:
         raise HTTPException(status_code=401, detail="未登录")
-        
     try:
-        # 验证 JWT token
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
-        username: str = payload.get("sub")
-        
-        if not username:
-            raise HTTPException(status_code=401, detail="无效的凭证")
-            
-        # 验证用户是否存在
-        if not authenticate_user(username):
-            raise HTTPException(status_code=401, detail="用户不存在")
-            
+        username = jwt.decode(token, "secret", algorithms=["HS256"]).get("sub")
+        if not username or not authenticate_user(username):
+            raise HTTPException(status_code=401, detail="无效凭证")
         return {"username": username, "status": "authenticated"}
-    except JWTError as e:
-        print("JWT 解析错误:", str(e))
-        raise HTTPException(status_code=401, detail="无效的凭证")
-    
+    except JWTError:
+        raise HTTPException(status_code=401, detail="无效凭证")
+
 
 @router.get("/logout")
 async def logout(request: Request):
     response = JSONResponse(content={"status": "logged out"})
-    
-    # 设置 CORS 头
     origin = request.headers.get("origin")
     if origin:
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
-    
-    # 删除所有相关的 cookie
-    for cookie_name in ["access_token", "jwt"]:
-        response.delete_cookie(
-            key=cookie_name,
-            path="/",
-            domain=config["domain"],
-            secure=True,
-            samesite="none",
-            httponly=True  # 添加这个确保和设置时的参数一致
-        )
-    
-    # 强制设置 cookie 为空值并立即过期
-    response.set_cookie(
-        key="access_token",
-        value="",
-        expires=0,
-        max_age=0,
-        httponly=True,
-        secure=True,
-        samesite="none",
-        domain=config["domain"],
-        path="/"
-    )
-    
+    for name in ("access_token", "jwt"):
+        response.delete_cookie(key=name, path="/", domain=config["domain"], secure=True, samesite="none", httponly=True)
     return response
-

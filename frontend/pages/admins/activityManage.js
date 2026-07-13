@@ -1,411 +1,119 @@
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/router';
-import { useAuth } from '../../contexts/AuthContext';
+import { useEffect, useMemo, useState } from 'react';
 import config from '../../config';
 import withAuth from '../../contexts/withAuth';
 
+const fieldLabels = ['活动名称', '显示名称', '日期', '地点', '点赞', '分享'];
+const fieldNames = ['name', 'label', 'date', 'location', 'likes', 'shares'];
 
-function ActivityManage({ user }) {  // 从 withAuth 获取 user
+const api = (path, options = {}) => fetch(`${config.backendUrl}${path}`, {
+    credentials: 'include',
+    ...options,
+});
+
+function CoverEditor({ name, label, onDone }) {
+    const [open, setOpen] = useState(false);
+    const [file, setFile] = useState(null);
+    const [preview, setPreview] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const chooseFile = event => {
+        const selected = event.target.files?.[0];
+        if (!selected) return;
+        setFile(selected);
+        setPreview(URL.createObjectURL(selected));
+    };
+
+    const save = async () => {
+        if (!file) return;
+        setSaving(true);
+        const body = new FormData();
+        body.append('name', name);
+        body.append('cover', file);
+        const response = await api('/updateActivityCover', { method: 'POST', body });
+        const data = await response.json().catch(() => ({}));
+        setSaving(false);
+        if (!response.ok) return alert(data.detail || '封面保存失败');
+        setOpen(false);
+        setFile(null);
+        setPreview('');
+        onDone();
+    };
+
+    return <>
+        <button className="soft-button" onClick={() => setOpen(true)}>修改封面</button>
+        {open && <div className="modal-backdrop" onMouseDown={() => setOpen(false)}>
+            <section className="cover-modal" onMouseDown={event => event.stopPropagation()}>
+                <span className="eyebrow">COVER ART</span>
+                <h2>{label || name} 的封面</h2>
+                <p>未设置封面的活动也可在这里补充。支持 JPG、PNG。</p>
+                <label className="cover-picker">
+                    <input type="file" accept="image/jpeg,image/png" onChange={chooseFile} />
+                    <span>{file ? file.name : '选择封面图片'}</span>
+                </label>
+                {(preview || name) && <img className="cover-preview" src={preview || `${config.backendUrl}/getCoverImage?selectedActivity=${name}`} alt="封面预览" onError={event => event.currentTarget.style.display = 'none'} />}
+                <div className="modal-actions"><button className="text-button" onClick={() => setOpen(false)}>取消</button><button className="primary-button" disabled={!file || saving} onClick={save}>{saving ? '保存中…' : '保存封面'}</button></div>
+            </section>
+        </div>}
+    </>;
+}
+
+function ActivityCard({ activity, refresh }) {
+    const [draft, setDraft] = useState(activity);
+    const [editing, setEditing] = useState(false);
+    const [saving, setSaving] = useState(false);
+
+    useEffect(() => setDraft(activity), [activity]);
+
+    const update = (index, value) => setDraft(current => current.map((item, itemIndex) => itemIndex === index ? value : item));
+    const save = async () => {
+        setSaving(true);
+        const changed = fieldNames.map((field, index) => ({ field, value: draft[index] })).filter((item, index) => item.value !== activity[index]);
+        for (const item of changed) {
+            const response = await api('/updateActivity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...item, id: activity[0] }) });
+            if (!response.ok) { setSaving(false); return alert('活动信息保存失败'); }
+        }
+        setSaving(false); setEditing(false); refresh();
+    };
+    const remove = async () => {
+        if (!window.confirm(`删除“${activity[1] || activity[0]}”及其全部图片？此操作无法撤销。`)) return;
+        const response = await api('/deleteActivity', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: activity[0] }) });
+        if (!response.ok) return alert('删除失败');
+        refresh();
+    };
+
+    return <article className="activity-admin-card">
+        <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}`} alt="" onError={event => event.currentTarget.style.display = 'none'} /><span>{activity[1] || activity[0]}</span></div>
+        <div className="activity-card-body">
+            {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}<input type={fieldNames[index] === 'date' ? 'date' : (index > 3 ? 'number' : 'text')} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} /></label>)}</div> : <><h2>{activity[1] || activity[0]}</h2><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>♡ {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
+            <div className="card-actions"><CoverEditor name={activity[0]} label={activity[1]} onDone={refresh} />{editing ? <><button className="text-button" onClick={() => { setDraft(activity); setEditing(false); }}>取消</button><button className="primary-button" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存信息'}</button></> : <><button className="soft-button" onClick={() => setEditing(true)}>编辑信息</button><button className="danger-button" onClick={remove}>删除</button></>}</div>
+        </div>
+    </article>;
+}
+
+function AddActivity({ refresh }) {
+    const [open, setOpen] = useState(false);
+    const [form, setForm] = useState({ name: '', label: '', date: '', location: '' });
+    const [cover, setCover] = useState(null);
+    const submit = async event => {
+        event.preventDefault();
+        const body = new FormData();
+        Object.entries(form).forEach(([key, value]) => body.append(key, value));
+        body.append('likes', '0'); body.append('shares', '0'); if (cover) body.append('cover', cover);
+        const response = await api('/addActivity', { method: 'POST', body });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) return alert(data.detail || '创建活动失败');
+        setOpen(false); setForm({ name: '', label: '', date: '', location: '' }); setCover(null); refresh();
+    };
+    return <><button className="primary-button add-activity" onClick={() => setOpen(true)}>＋ 新建活动</button>{open && <div className="modal-backdrop"><form className="cover-modal" onSubmit={submit}><span className="eyebrow">NEW ACTIVITY</span><h2>创建活动相册</h2><div className="activity-fields">{[['name','活动名称（ASCII）'],['label','显示名称'],['date','日期'],['location','地点']].map(([key,label]) => <label key={key}>{label}<input required type={key === 'date' ? 'date' : 'text'} value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} /></label>)}</div><label className="cover-picker"><input type="file" accept="image/jpeg,image/png" onChange={event => setCover(event.target.files?.[0] || null)} /><span>{cover?.name || '可选：上传封面'}</span></label><div className="modal-actions"><button type="button" className="text-button" onClick={() => setOpen(false)}>取消</button><button className="primary-button">创建活动</button></div></form></div>}</>;
+}
+
+function ActivityManage() {
     const [activities, setActivities] = useState([]);
-    // const { user, loading } = useAuth();
-    // const router = useRouter();
-    
-    // 检查登录状态，未登录则跳转到登录页面
-    useEffect(() => {
-        getActivities();
-    }, []);
-
-    const getActivities = () => {
-        fetch(`${config.backendUrl}/getActivities`, {
-            method: 'GET',
-            credentials: 'include',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/json'
-            }
-        })
-        .then(response => response.ok ? response.json() : Promise.reject('获取活动列表失败'))
-        .then(data => setActivities(data.activities))
-        .catch(error => console.error('获取活动列表失败:', error));
-    };
-
-    return (
-        <div style={{ padding: '20px' }}>
-            <h1>活动管理</h1>
-            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                    <tr>
-                        <th>活动名称（仅接受ASCII字符）</th>
-                        <th>活动显示名</th>
-                        <th>日期</th>
-                        <th>地点</th>
-                        <th>点赞数</th>
-                        <th>分享数</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {activities.map((activity, index) => (
-                        <ActivityItem 
-                            key={index}
-                            activity={activity}
-                            onUpdate={(updatedActivity) => {
-                                const newActivities = [...activities];
-                                newActivities[index] = updatedActivity;
-                                setActivities(newActivities);
-                            }}
-                        />
-                    ))}
-                </tbody>
-            </table>
-            <NewActivityButton />
-        </div>
-    );
+    const [query, setQuery] = useState('');
+    const refresh = async () => { const response = await api('/getActivities'); const data = await response.json(); setActivities(data.activities || []); };
+    useEffect(() => { refresh().catch(() => alert('活动列表加载失败')); }, []);
+    const visible = useMemo(() => activities.filter(item => `${item[0]} ${item[1]} ${item[3]}`.toLowerCase().includes(query.toLowerCase())), [activities, query]);
+    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与公开展示。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
 }
-
-function ActivityItem({ activity, onUpdate }) {
-    const [editing, setEditing] = useState(null);
-    const [currentActivity, setCurrentActivity] = useState(activity);
-
-    const handleDelete = () => {
-        // 第一次确认
-        if (!window.confirm('确定要删除该活动吗？所有相关的照片也会被删除！')) {
-            return;
-        }
-        // 第二次确认
-        if (!window.confirm('再次确认：真的要删除该活动吗？所有相关的照片也会被删除！删除后将无法恢复！')) {
-            return;
-        }
-
-        fetch(`${config.backendUrl}/deleteActivity`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-                name: activity[0]
-            })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                alert('活动删除成功');
-                window.location.reload();
-            } else {
-                alert('删除失败：' + (data.detail || '未知错误'));
-            }
-        })
-        .catch(error => {
-            console.error('删除失败:', error);
-            alert('删除失败');
-        });
-    };
-
-    const handleEdit = (field, value) => {
-        setEditing(null);
-        const updatedActivity = [...currentActivity];
-        const fieldIndex = {
-            name: 0,
-            label: 1,
-            date: 2,
-            location: 3,
-            likes: 4,
-            shares: 5
-        }[field];
-        
-        if (updatedActivity[fieldIndex] !== value) {
-            updatedActivity[fieldIndex] = value;
-            setCurrentActivity(updatedActivity);
-            // 这里添加更新到后端的逻辑
-            fetch(`${config.backendUrl}/updateActivity`, {
-                method: 'POST',
-                credentials: 'include',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    field,
-                    value,
-                    id: activity[0] // 假设第一个元素是标识符
-                })
-            })
-            .then(response => 
-                response.json().then(data => {
-                    if (!response.ok) {
-                        alert(data.detail || '更新失败');
-                    }
-                    onUpdate(updatedActivity);
-                    window.location.reload();
-                })
-            )
-            .catch(error => {
-                console.error('更新失败:', error);
-                setCurrentActivity(activity); // 恢复原值
-            });
-        }
-    };
-
-    return (
-        <tr style={{ borderBottom: '1px solid #ddd' }}>
-            {currentActivity.map((value, index) => (
-                <td
-                    key={index}
-                    onClick={() => setEditing(index)}
-                    style={{ 
-                        padding: '8px',
-                        cursor: 'pointer',
-                        position: 'relative'
-                    }}
-                >
-                    {editing === index ? (
-                        <input
-                            autoFocus
-                            defaultValue={value}
-                            onBlur={e => handleEdit(
-                                ['name', 'label', 'date', 'location', 'likes', 'shares'][index],
-                                e.target.value
-                            )}
-                            onKeyPress={e => {
-                                if (e.key === 'Enter') {
-                                    handleEdit(
-                                        ['name', 'label', 'date', 'location', 'likes', 'shares'][index],
-                                        e.target.value
-                                    );
-                                }
-                            }}
-                            style={{
-                                width: '100%',
-                                padding: '4px',
-                                border: '1px solid #007bff',
-                                borderRadius: '4px',
-                                outline: 'none'
-                            }}
-                        />
-                    ) : (
-                        <span>{value === '' || value === null || value === undefined ? '-' : value}</span>
-                    )}
-                </td>
-            ))}
-            <td>
-                <button
-                    onClick={handleDelete}
-                    style={{
-                        padding: '6px 12px',
-                        backgroundColor: '#dc3545',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                        transition: 'background-color 0.2s'
-                    }}
-                    onMouseEnter={e => e.target.style.backgroundColor = '#c82333'}
-                    onMouseLeave={e => e.target.style.backgroundColor = '#dc3545'}
-                >
-                    删除该活动
-                </button>
-            </td>
-        </tr>
-    );
-}
-
-function NewActivityButton() {
-    const [showForm, setShowForm] = useState(false);
-    const [newActivity, setNewActivity] = useState({
-        name: '',
-        label: '',
-        date: '',
-        location: '',
-        likes: 0,
-        shares: 0
-    });
-    const [coverImage, setCoverImage] = useState(null);
-    const [previewUrl, setPreviewUrl] = useState(null);
-
-    // 处理图片选择
-    const handleImageChange = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            setCoverImage(file);
-            // 创建预览URL
-            const url = URL.createObjectURL(file);
-            setPreviewUrl(url);
-        }
-    };
-
-    const handleSubmit = async () => {
-        const formData = new FormData();
-        formData.append('name', newActivity.name);
-        formData.append('label', newActivity.label);
-        formData.append('date', newActivity.date);
-        formData.append('location', newActivity.location);
-        formData.append('likes', newActivity.likes);
-        formData.append('shares', newActivity.shares);
-        
-        if (coverImage) {
-            formData.append('cover', coverImage);
-        }
-
-        try {
-            const response = await fetch(`${config.backendUrl}/addActivity`, {
-                method: 'POST',
-                credentials: 'include',
-                body: formData // 不需要设置 Content-Type，浏览器会自动设置
-            });
-
-            const data = await response.json();
-            if (data.success) {
-                alert('活动添加成功');
-                setShowForm(false);
-                // 清理预览URL
-                if (previewUrl) {
-                    URL.revokeObjectURL(previewUrl);
-                }
-                window.location.reload();
-            } else {
-                alert('添加失败：' + data.detail);
-            }
-        } catch (error) {
-            console.error('添加失败:', error);
-            alert('添加失败');
-        }
-    };
-
-    // 组件卸载时清理预览URL
-    useEffect(() => {
-        return () => {
-            if (previewUrl) {
-                URL.revokeObjectURL(previewUrl);
-            }
-        };
-    }, [previewUrl]);
-
-    return (
-        <div style={{ margin: '20px 0' }}>
-            <button
-                onClick={() => setShowForm(!showForm)}
-                style={{
-                    padding: '10px 20px',
-                    backgroundColor: '#4CAF50',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '4px',
-                    cursor: 'pointer'
-                }}
-            >
-                {showForm ? '取消添加' : '添加新活动'}
-            </button>
-
-            {showForm && (
-                <div style={{
-                    border: '1px solid #ddd',
-                    padding: '20px',
-                    borderRadius: '8px',
-                    marginTop: '10px'
-                }}>
-
-<div style={{ marginBottom: '20px' }}>
-                        <label style={{ display: 'block', marginBottom: '10px' }}>
-                            活动封面：
-                        </label>
-                        <input
-                            type="file"
-                            // {/*.jpg .png*/}
-                            accept=" image/jpeg, image/png"
-                            onChange={handleImageChange}
-                            style={{ marginBottom: '10px' }}
-                        />
-                        {previewUrl && (
-                            <div style={{ marginTop: '10px' }}>
-                                <img
-                                    src={previewUrl}
-                                    alt="封面预览"
-                                    style={{
-                                        maxWidth: '200px',
-                                        maxHeight: '200px',
-                                        objectFit: 'cover',
-                                        borderRadius: '4px'
-                                    }}
-                                />
-                            </div>
-                        )}
-                    </div>
-
-
-                    <div style={{ marginBottom: '10px' }}>
-                        <label>活动名称（仅接受ASCII字符）：</label>
-                        <input
-                            type="text"
-                            value={newActivity.name}
-                            onChange={e => setNewActivity({...newActivity, name: e.target.value})}
-                            style={{
-                                padding: '8px',
-                                borderRadius: '4px',
-                                border: '1px solid #ddd',
-                                marginLeft: '10px'
-                            }}
-                        />
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                        <label>活动显示名：</label>
-                        <input
-                            type="text"
-                            value={newActivity.label}
-                            onChange={e => setNewActivity({...newActivity, label: e.target.value})}
-                            style={{
-                                padding: '8px',
-                                borderRadius: '4px',
-                                border: '1px solid #ddd',
-                                marginLeft: '10px'
-                            }}
-                        />
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                        <label>活动日期：</label>
-                        <input
-                            type="date"
-                            value={newActivity.date}
-                            onChange={e => setNewActivity({...newActivity, date: e.target.value})}
-                            style={{
-                                padding: '8px',
-                                borderRadius: '4px',
-                                border: '1px solid #ddd',
-                                marginLeft: '10px'
-                            }}
-                        />
-                    </div>
-                    <div style={{ marginBottom: '10px' }}>
-                        <label>活动地点：</label>
-                        <input
-                            type="text"
-                            value={newActivity.location}
-                            onChange={e => setNewActivity({...newActivity, location: e.target.value})}
-                            style={{
-                                padding: '8px',
-                                borderRadius: '4px',
-                                border: '1px solid #ddd',
-                                marginLeft: '10px'
-                            }}
-                        />
-                    </div>
-                    <button
-                        onClick={handleSubmit}
-                        style={{
-                            padding: '10px 20px',
-                            backgroundColor: '#007bff',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '4px',
-                            cursor: 'pointer',
-                            marginTop: '10px'
-                        }}
-                    >
-                        确认添加
-                    </button>
-                </div>
-            )}
-        </div>
-    );
-}
-
 
 export default withAuth(ActivityManage);
