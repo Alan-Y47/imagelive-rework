@@ -12,13 +12,16 @@ from account import get_user_auth
 router = APIRouter()
 
 GRANULARITIES = {
-    "1m": (60, 1),
-    "5m": (300, 7),
-    "30m": (1800, 30),
-    "1h": (3600, 90),
-    "6h": (21600, 365),
-    "1d": (86400, 730),
+    "1m": 60,
+    "5m": 300,
+    "30m": 1800,
+    "1h": 3600,
+    "6h": 21600,
+    "1d": 86400,
 }
+
+# Keep each chart readable and responsive: never stretch hundreds of empty buckets.
+MAX_VISIBLE_BUCKETS = 240
 
 
 def ensure_stats_schema():
@@ -174,9 +177,21 @@ async def activity_stats(request: Request, activity_name: str, granularity: str 
     await require_admin(request)
     if granularity not in GRANULARITIES:
         raise HTTPException(status_code=400, detail="不支持的时间粒度")
-    seconds, default_days = GRANULARITIES[granularity]
+    seconds = GRANULARITIES[granularity]
     now = datetime.now(timezone.utc)
-    start = now - timedelta(days=default_days)
+    bounds = mysql_queries.query(mysql_queries.connection, """
+        SELECT MIN(bucket_time), MAX(bucket_time)
+        FROM activity_stats
+        WHERE activity_name = %s
+    """, (activity_name,))
+    earliest = bounds[0][0] if bounds and bounds[0] else None
+    max_window_start = now - timedelta(seconds=seconds * MAX_VISIBLE_BUCKETS)
+    if earliest:
+        earliest = earliest.replace(tzinfo=timezone.utc)
+        start = max(earliest, max_window_start)
+    else:
+        # Empty series still gets a compact, useful recent window rather than years of zeros.
+        start = now - timedelta(seconds=seconds * min(24, MAX_VISIBLE_BUCKETS))
     result = mysql_queries.query(mysql_queries.connection, """
         SELECT FLOOR(UNIX_TIMESTAMP(bucket_time) / %s) * %s AS bucket_epoch,
                SUM(viewers), SUM(traffic_bytes)
