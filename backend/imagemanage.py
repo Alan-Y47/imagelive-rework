@@ -6,6 +6,7 @@ from config import config
 from fastapi import APIRouter, HTTPException, Request
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
+from config import config
 
 router = APIRouter()
 
@@ -29,7 +30,7 @@ async def reviewer_from_request(request: Request) -> str:
     if not token:
         raise HTTPException(status_code=401, detail="未登录")
     try:
-        username = jwt.decode(token, "secret", algorithms=["HS256"]).get("sub")
+        username = jwt.decode(token, config["auth_secret"], algorithms=["HS256"]).get("sub")
     except JWTError:
         raise HTTPException(status_code=401, detail="无效凭证")
     if not username or await get_user_auth(username) not in {"contributer", "admin"}:

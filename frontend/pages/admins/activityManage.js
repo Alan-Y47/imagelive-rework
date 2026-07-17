@@ -2,13 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import config from '../../config';
 import withAuth from '../../contexts/withAuth';
 
-const fieldLabels = ['活动名称', '显示名称', '日期', '地点', '点赞', '分享'];
-const fieldNames = ['name', 'label', 'date', 'location', 'likes', 'shares'];
+const fieldLabels = ['活动名称', '显示名称', '日期', '地点', '点赞', '分享', '可见性'];
+const fieldNames = ['name', 'label', 'date', 'location', 'likes', 'shares', 'visibility'];
+const visibilityLabels = { public: '公开', unlisted: '不公开', private: '私密' };
+const visibilityHelp = {
+    public: '显示在所有访客的首页，任何人都可访问。',
+    unlisted: '默认选项。只有通过分享链接获得权限的访客可访问，之后会出现在其首页。',
+    private: '访客无法访问；仅后台可管理。',
+};
 
 const api = (path, options = {}) => fetch(`${config.backendUrl}${path}`, {
     credentials: 'include',
     ...options,
 });
+
+const copyText = async value => {
+    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(value);
+    const input = document.createElement('textarea');
+    input.value = value; input.style.position = 'fixed'; input.style.opacity = '0';
+    document.body.appendChild(input); input.select(); document.execCommand('copy'); input.remove();
+};
 
 function CoverEditor({ name, label, onDone }) {
     const [open, setOpen] = useState(false);
@@ -61,6 +74,8 @@ function ActivityCard({ activity, refresh, coverRevision }) {
     const [draft, setDraft] = useState(activity);
     const [editing, setEditing] = useState(false);
     const [saving, setSaving] = useState(false);
+    const [copying, setCopying] = useState(false);
+    const [copied, setCopied] = useState(false);
 
     useEffect(() => setDraft(activity), [activity]);
 
@@ -80,19 +95,27 @@ function ActivityCard({ activity, refresh, coverRevision }) {
         if (!response.ok) return alert('删除失败');
         refresh();
     };
+    const copyShareLink = async () => {
+        setCopying(true); setCopied(false);
+        const response = await api(`/shareActivity?name=${encodeURIComponent(activity[0])}`, { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.share_url) { setCopying(false); return alert(data.detail || '分享链接生成失败'); }
+        try { await copyText(data.share_url); setCopied(true); } catch { alert('复制失败，请检查浏览器剪贴板权限'); }
+        setCopying(false);
+    };
 
     return <article className="activity-admin-card">
-        <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}&v=${coverRevision}`} alt="" onError={event => event.currentTarget.style.display = 'none'} /><span>{activity[1] || activity[0]}</span></div>
+        <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}&v=${coverRevision}`} alt="" onLoad={event => { event.currentTarget.style.display = 'block'; event.currentTarget.nextElementSibling.style.display = 'none'; }} onError={event => { event.currentTarget.style.display = 'none'; event.currentTarget.nextElementSibling.style.display = ''; }} /><span>{activity[1] || activity[0]}</span></div>
         <div className="activity-card-body">
-            {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}<input type={fieldNames[index] === 'date' ? 'date' : (index > 3 ? 'number' : 'text')} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} /></label>)}</div> : <><h2>{activity[1] || activity[0]}</h2><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>♡ {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
-            <div className="card-actions"><CoverEditor name={activity[0]} label={activity[1]} onDone={refresh} />{editing ? <><button className="text-button" onClick={() => { setDraft(activity); setEditing(false); }}>取消</button><button className="primary-button" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存信息'}</button></> : <><button className="soft-button" onClick={() => setEditing(true)}>编辑信息</button><button className="danger-button" onClick={remove}>删除</button></>}</div>
+            {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}{fieldNames[index] === 'visibility' ? <><select value={value || 'unlisted'} onChange={event => update(index, event.target.value)}>{Object.entries(visibilityLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>{visibilityHelp[value || 'unlisted']}</small></> : <input type={fieldNames[index] === 'date' ? 'date' : ([4, 5].includes(index) ? 'number' : 'text')} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} />}</label>)}</div> : <><div className="activity-title-row"><h2>{activity[1] || activity[0]}</h2><span className={`visibility-chip ${activity[6] || 'unlisted'}`}>{visibilityLabels[activity[6]] || '不公开'}</span></div><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>♡ {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
+            <div className="card-actions"><CoverEditor name={activity[0]} label={activity[1]} onDone={refresh} />{!editing && activity[6] !== 'private' && <button className="soft-button" onClick={copyShareLink} disabled={copying}>{copying ? '生成中…' : copied ? '链接已复制' : '复制分享链接'}</button>}{editing ? <><button className="text-button" onClick={() => { setDraft(activity); setEditing(false); }}>取消</button><button className="primary-button" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存信息'}</button></> : <><button className="soft-button" onClick={() => setEditing(true)}>编辑信息</button><button className="danger-button" onClick={remove}>删除</button></>}</div>
         </div>
     </article>;
 }
 
 function AddActivity({ refresh }) {
     const [open, setOpen] = useState(false);
-    const [form, setForm] = useState({ name: '', label: '', date: '', location: '' });
+    const [form, setForm] = useState({ name: '', label: '', date: '', location: '', visibility: 'unlisted' });
     const [cover, setCover] = useState(null);
     const submit = async event => {
         event.preventDefault();
@@ -102,9 +125,9 @@ function AddActivity({ refresh }) {
         const response = await api('/addActivity', { method: 'POST', body });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) return alert(data.detail || '创建活动失败');
-        setOpen(false); setForm({ name: '', label: '', date: '', location: '' }); setCover(null); refresh();
+        setOpen(false); setForm({ name: '', label: '', date: '', location: '', visibility: 'unlisted' }); setCover(null); refresh();
     };
-    return <><button className="primary-button add-activity" onClick={() => setOpen(true)}>＋ 新建活动</button>{open && <div className="modal-backdrop"><form className="cover-modal" onSubmit={submit}><span className="eyebrow">NEW ACTIVITY</span><h2>创建活动相册</h2><div className="activity-fields">{[['name','活动名称（ASCII）'],['label','显示名称'],['date','日期'],['location','地点']].map(([key,label]) => <label key={key}>{label}<input required type={key === 'date' ? 'date' : 'text'} value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} /></label>)}</div><label className="cover-picker"><input type="file" accept="image/jpeg,image/png" onChange={event => setCover(event.target.files?.[0] || null)} /><span>{cover?.name || '可选：上传封面'}</span></label><div className="modal-actions"><button type="button" className="text-button" onClick={() => setOpen(false)}>取消</button><button className="primary-button">创建活动</button></div></form></div>}</>;
+    return <><button className="primary-button add-activity" onClick={() => setOpen(true)}>＋ 新建活动</button>{open && <div className="modal-backdrop"><form className="cover-modal" onSubmit={submit}><span className="eyebrow">NEW ACTIVITY</span><h2>创建活动相册</h2><div className="activity-fields">{[['name','活动名称（ASCII）'],['label','显示名称'],['date','日期'],['location','地点']].map(([key,label]) => <label key={key}>{label}<input required type={key === 'date' ? 'date' : 'text'} value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} /></label>)}<label>可见性<select value={form.visibility} onChange={event => setForm({ ...form, visibility: event.target.value })}>{Object.entries(visibilityLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>{visibilityHelp[form.visibility]}</small></label></div><label className="cover-picker"><input type="file" accept="image/jpeg,image/png" onChange={event => setCover(event.target.files?.[0] || null)} /><span>{cover?.name || '可选：上传封面'}</span></label><div className="modal-actions"><button type="button" className="text-button" onClick={() => setOpen(false)}>取消</button><button className="primary-button">创建活动</button></div></form></div>}</>;
 }
 
 function ActivityManage() {
@@ -114,7 +137,7 @@ function ActivityManage() {
     const refresh = async () => { const response = await api('/getActivities'); const data = await response.json(); setActivities(data.activities || []); setCoverRevision(Date.now()); };
     useEffect(() => { refresh().catch(() => alert('活动列表加载失败')); }, []);
     const visible = useMemo(() => activities.filter(item => `${item[0]} ${item[1]} ${item[3]}`.toLowerCase().includes(query.toLowerCase())), [activities, query]);
-    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与公开展示。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} coverRevision={coverRevision} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
+    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与可见范围。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} coverRevision={coverRevision} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
 }
 
 export default withAuth(ActivityManage);

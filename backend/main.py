@@ -8,6 +8,7 @@ import imagedownload
 import imagemanage
 import index
 import stats
+import activity_access
 from config import config
 
 
@@ -57,7 +58,28 @@ app.add_middleware(
 
 
 sql_connection = mysql_queries.connect()
-stats.ensure_stats_schema()
+if len(config["auth_secret"]) < 32:
+    raise RuntimeError("AUTH_SECRET must be set to a stable secret of at least 32 characters")
+
+
+def ensure_schema_once():
+    lock = mysql_queries.query(
+        mysql_queries.connection,
+        "SELECT GET_LOCK('imagelive_schema_migration', 60)",
+    )
+    if not lock or lock[0][0] != 1:
+        raise RuntimeError("Could not acquire the ImageLive schema migration lock")
+    try:
+        activity_access.ensure_activity_access_schema()
+        stats.ensure_stats_schema()
+    finally:
+        mysql_queries.query(
+            mysql_queries.connection,
+            "SELECT RELEASE_LOCK('imagelive_schema_migration')",
+        )
+
+
+ensure_schema_once()
 
 
 @app.get("/")

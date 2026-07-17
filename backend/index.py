@@ -1,90 +1,124 @@
-# 主页用到的后端接口
-from fastapi import APIRouter, Request, HTTPException
-from config import config
+from fastapi import APIRouter, HTTPException, Request, Response
+
 import mysql_queries
+from activity_access import (
+    accessible_activity_ids,
+    activity_share_url,
+    get_activity,
+    get_photo_activity,
+    grant_activity_from_share,
+    mark_private_response,
+    require_activity_access,
+    require_photo_access,
+)
 from stats import record_activity_view
+
 
 router = APIRouter()
 
+
 @router.get("/frontgetactivities")
-async def frontgetactivities(request: Request):
-    # 获取所有活动
-    query = "select name, label ,date , views , likes , shares , location from activities"
-    result = mysql_queries.query(mysql_queries.connection, query)
-    if result:
-        return result
-    elif result == []:
-        return []
-    else:
-        raise HTTPException(status_code=500, detail="数据库错误")
-    
-    
+async def frontgetactivities(request: Request, response: Response):
+    """Return public activities plus unlisted activities granted to this browser."""
+    granted_ids = accessible_activity_ids(request)
+    params: tuple = ()
+    grant_clause = ""
+    if granted_ids:
+        placeholders = ", ".join(["%s"] * len(granted_ids))
+        grant_clause = f" OR (visibility = 'unlisted' AND id IN ({placeholders}))"
+        params = tuple(granted_ids)
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        f"""
+        SELECT name, label, date, views, likes, shares, location, visibility
+        FROM activities
+        WHERE visibility = 'public' {grant_clause}
+        ORDER BY date DESC, id DESC
+        """,
+        params,
+    )
+    mark_private_response(response)
+    return result or []
+
 
 @router.get("/frontgetactivity/{name}")
-async def frontgetactivity(request: Request, name: str):
-    # 获取指定活动
-    query = "select name, label, date, views, likes, shares, location from activities where name = %s"
-    result = mysql_queries.query(mysql_queries.connection, query, (name,))
-    if result:
-        return result
-    elif result == []:
-        # 404
-        raise HTTPException(status_code=404, detail="活动不存在")
-    else:
-        raise HTTPException(status_code=500, detail="数据库错误")
+async def frontgetactivity(request: Request, response: Response, name: str, share: str | None = None):
+    """Open an activity; a valid unlisted share token persists browser access."""
+    activity = get_activity(name)
+    if activity is None:
+        raise HTTPException(status_code=404, detail="活动不存在或暂时不可访问")
+
+    granted = bool(share) and grant_activity_from_share(request, response, activity, share)
+    if not granted:
+        require_activity_access(request, activity, allow_staff=False)
+
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        """
+        SELECT name, label, date, views, likes, shares, location, visibility
+        FROM activities WHERE id = %s
+        """,
+        (activity["id"],),
+    )
+    mark_private_response(response)
+    return result
 
 
-#做一个简单的小限制，验证请求头的自定义属性"isYouABrowser"是否为"yes"，如果不是则返回403
-@router.get("/likeactivity") 
+@router.get("/likeactivity")
 async def likeactivity(request: Request, name: str):
-    # 检查请求头
-    browser_check = request.headers.get("isYouABrowser")
-    if not browser_check or browser_check.lower() != "yes":
+    if request.headers.get("isYouABrowser", "").lower() != "yes":
         raise HTTPException(status_code=403, detail="小爬虫还想刷赞？我设的第一关都没过")
-
-    # 点赞活动
-    query = "update activities set likes = likes + 1 where name = %s"  # 使用参数化查询防止SQL注入
-    result = mysql_queries.query(mysql_queries.connection, query, (name,))
-    if result:
-        record_activity_view(name)
-        return {"success": True}
-    else:
+    require_activity_access(request, get_activity(name), allow_staff=False)
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        "UPDATE activities SET likes = likes + 1 WHERE name = %s",
+        (name,),
+    )
+    if not result:
         raise HTTPException(status_code=500, detail="数据库错误")
-    
-#使用一样的方法，验证请求头的自定义属性"isYouABrowser"是否为"yes"，如果不是则返回403
+    return {"success": True}
+
+
 @router.get("/likeimage")
 async def likeimage(request: Request, id: int):
-    # 检查请求头
-    browser_check = request.headers.get("isYouABrowser")
-    if not browser_check or browser_check.lower() != "yes":
+    if request.headers.get("isYouABrowser", "").lower() != "yes":
         raise HTTPException(status_code=403, detail="小爬虫还想刷赞？我设的第一关都没过")
+    require_photo_access(request, get_photo_activity(id))
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        "UPDATE photos SET likes = likes + 1 WHERE id = %s",
+        (id,),
+    )
+    if not result:
+        raise HTTPException(status_code=500, detail="数据库错误")
+    return {"success": True}
 
-    # 点赞图片
-    query = "update photos set likes = likes + 1 where id = %s"
-    result = mysql_queries.query(mysql_queries.connection, query, (id,))
-    if result:
-        return {"success": True}
-    else:
-        raise HTTPException(status_code=500, detail="数据库错误")
-    
-    
+
 @router.get("/seeActivity")
-async def seeActivity(request: Request, name: str):
-    # 增加活动浏览量
-    query = "update activities set views = views + 1 where name = %s"
-    result = mysql_queries.query(mysql_queries.connection, query, (name,))
-    if result:
-        return {"success": True}
-    else:
+async def see_activity(request: Request, name: str):
+    require_activity_access(request, get_activity(name), allow_staff=False)
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        "UPDATE activities SET views = views + 1 WHERE name = %s",
+        (name,),
+    )
+    if not result:
         raise HTTPException(status_code=500, detail="数据库错误")
-    
+    record_activity_view(name)
+    return {"success": True}
+
+
 @router.get("/shareActivity")
-async def shareActivity(request: Request, name: str):
-    # 增加活动分享量
-    query = "update activities set shares = shares + 1 where name = %s"
-    result = mysql_queries.query(mysql_queries.connection, query, (name,))
-    if result:
-        return {"success": True}
-    else:
+@router.post("/shareActivity")
+async def share_activity(request: Request, name: str):
+    activity = require_activity_access(request, get_activity(name))
+    if activity["visibility"] == "private":
+        raise HTTPException(status_code=403, detail="私密活动不能生成访客分享链接")
+    result = mysql_queries.query(
+        mysql_queries.connection,
+        "UPDATE activities SET shares = shares + 1 WHERE id = %s",
+        (activity["id"],),
+    )
+    if not result:
         raise HTTPException(status_code=500, detail="数据库错误")
-    
+    return {"success": True, "share_url": activity_share_url(activity)}

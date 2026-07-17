@@ -7,6 +7,7 @@ from jose import JWTError, jwt
 
 import mysql_queries
 from account import get_user_auth
+from config import config
 
 
 router = APIRouter()
@@ -65,7 +66,7 @@ async def require_admin(request: Request):
     if not access_token:
         raise HTTPException(status_code=401, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username = payload.get("sub")
         if not username or await get_user_auth(username) != "admin":
             raise HTTPException(status_code=403, detail="权限不足")
@@ -116,7 +117,7 @@ def get_client_key(request: Request) -> str:
     access_token = request.cookies.get("access_token") or request.cookies.get("jwt")
     if access_token:
         try:
-            username = jwt.decode(access_token, "secret", algorithms=["HS256"]).get("sub")
+            username = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"]).get("sub")
             if username:
                 return f"user:{username}"
         except JWTError:

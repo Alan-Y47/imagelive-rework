@@ -53,7 +53,7 @@ def authenticate_password(username: str, password: str) -> bool:
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
     to_encode.update({"exp": datetime.utcnow() + (expires_delta or timedelta(minutes=15))})
-    return jwt.encode(to_encode, "secret", algorithm="HS256")
+    return jwt.encode(to_encode, config["auth_secret"], algorithm="HS256")
 
 
 last_login_attempt: dict[str, float] = {}
@@ -88,7 +88,7 @@ async def check_login(request: Request):
     if not token:
         raise HTTPException(status_code=401, detail="未登录")
     try:
-        username = jwt.decode(token, "secret", algorithms=["HS256"]).get("sub")
+        username = jwt.decode(token, config["auth_secret"], algorithms=["HS256"]).get("sub")
         if not username or not authenticate_user(username):
             raise HTTPException(status_code=401, detail="无效凭证")
         return {"username": username, "status": "authenticated"}

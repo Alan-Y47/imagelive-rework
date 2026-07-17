@@ -1,4 +1,5 @@
 import mysql_queries
+from activity_access import VISIBILITIES, new_share_token
 from fastapi import APIRouter, HTTPException, Depends, Cookie , Request
 from account import get_user_auth
 from jose import JWTError, jwt
@@ -16,12 +17,12 @@ async def getActivities(request: Request):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
             if auth == "contributer" or auth == "admin":
-                query = "SELECT name, label, date, location, likes, shares FROM activities"
+                query = "SELECT name, label, date, location, likes, shares, visibility FROM activities ORDER BY date DESC, id DESC"
                 result = mysql_queries.query(mysql_queries.connection, query)
                 # 移除错误检查，直接返回结果（如果没有数据则返回空列表）
                 return {"activities": result if result else []}
@@ -39,7 +40,7 @@ async def update_activity(request: Request):
         raise HTTPException(status_code=400, detail="未登录")
     try:
         # 验证权限
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -49,11 +50,42 @@ async def update_activity(request: Request):
                 value = data.get('value')
                 activity_id = data.get('id')
 
+                allowed_fields = {
+                    "label": "label",
+                    "date": "date",
+                    "location": "location",
+                    "likes": "likes",
+                    "shares": "shares",
+                    "visibility": "visibility",
+                }
+                column = allowed_fields.get(field)
+                if column is None:
+                    raise HTTPException(status_code=400, detail="不支持修改此字段")
+                if field == "visibility" and value not in VISIBILITIES:
+                    raise HTTPException(status_code=400, detail="无效的活动可见性")
+
                 # 添加 updated_at 字段的更新
-                query = f"UPDATE activities SET {field} = %s, updated_at = CURRENT_TIMESTAMP WHERE name = %s"
+                query = f"UPDATE activities SET {column} = %s, updated_at = CURRENT_TIMESTAMP WHERE name = %s"
                 try:
                     result = mysql_queries.query(mysql_queries.connection, query, (value, activity_id))
                     if result:
+                        if field == "visibility" and value == "private":
+                            rows = mysql_queries.query(
+                                mysql_queries.connection,
+                                "SELECT id FROM activities WHERE name = %s LIMIT 1",
+                                (activity_id,),
+                            )
+                            if rows:
+                                mysql_queries.query(
+                                    mysql_queries.connection,
+                                    "DELETE FROM activity_access_grants WHERE activity_id = %s",
+                                    (rows[0][0],),
+                                )
+                                mysql_queries.query(
+                                    mysql_queries.connection,
+                                    "UPDATE activities SET share_token = %s WHERE id = %s",
+                                    (new_share_token(), rows[0][0]),
+                                )
                         return {"success": True}
                     raise HTTPException(status_code=400, detail="更新失败")
                 except Exception as e:
@@ -77,7 +109,8 @@ async def add_activity(
     date: str = Form(...),
     location: str = Form(...),
     likes: int = Form(0),
-    shares: int = Form(0)
+    shares: int = Form(0),
+    visibility: str = Form("unlisted"),
 ):
     # 确认请求用户有contributer或者admin的权限
     access_token = request.cookies.get("access_token") or request.cookies.get("jwt")
@@ -85,18 +118,20 @@ async def add_activity(
         raise HTTPException(status_code=400, detail="未登录")
     try:
         # 验证权限
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
             if auth == "contributer" or auth == "admin":
+                if visibility not in VISIBILITIES:
+                    raise HTTPException(status_code=400, detail="无效的活动可见性")
                 # 向数据库插入活动数据
-                query = "INSERT INTO activities (name, label, date, location, likes, shares) VALUES (%s, %s, %s, %s, %s, %s)"
+                query = "INSERT INTO activities (name, label, date, location, likes, shares, visibility, share_token) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
                 try:
                     result = mysql_queries.query(
                         mysql_queries.connection, 
                         query, 
-                        (name, label, date, location, likes, shares)
+                        (name, label, date, location, likes, shares, visibility, new_share_token())
                     )
                     
                     if result:
@@ -138,7 +173,7 @@ async def update_activity_cover(
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        username = jwt.decode(access_token, "secret", algorithms=["HS256"]).get("sub")
+        username = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"]).get("sub")
         auth = await get_user_auth(username)
         if auth not in ("contributer", "admin"):
             raise HTTPException(status_code=403, detail="权限不足")
@@ -177,7 +212,7 @@ async def delete_activity(request: Request):
         raise HTTPException(status_code=400, detail="未登录")
     try:
         # 验证权限
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
