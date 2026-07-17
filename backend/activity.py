@@ -22,7 +22,7 @@ async def getActivities(request: Request):
         auth = await get_user_auth(username)
         if auth is not None:
             if auth == "contributer" or auth == "admin":
-                query = "SELECT name, label, date, location, likes, shares, visibility FROM activities ORDER BY date DESC, id DESC"
+                query = "SELECT name, label, date, location, views, shares, visibility FROM activities ORDER BY date DESC, id DESC"
                 result = mysql_queries.query(mysql_queries.connection, query)
                 # 移除错误检查，直接返回结果（如果没有数据则返回空列表）
                 return {"activities": result if result else []}
@@ -54,7 +54,7 @@ async def update_activity(request: Request):
                     "label": "label",
                     "date": "date",
                     "location": "location",
-                    "likes": "likes",
+                    "views": "views",
                     "shares": "shares",
                     "visibility": "visibility",
                 }
@@ -63,6 +63,13 @@ async def update_activity(request: Request):
                     raise HTTPException(status_code=400, detail="不支持修改此字段")
                 if field == "visibility" and value not in VISIBILITIES:
                     raise HTTPException(status_code=400, detail="无效的活动可见性")
+                if field in ("views", "shares"):
+                    try:
+                        value = int(value)
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=400, detail="浏览量和分享数必须是整数")
+                    if value < 0:
+                        raise HTTPException(status_code=400, detail="浏览量和分享数不能小于 0")
 
                 # 添加 updated_at 字段的更新
                 query = f"UPDATE activities SET {column} = %s, updated_at = CURRENT_TIMESTAMP WHERE name = %s"
@@ -108,7 +115,6 @@ async def add_activity(
     label: str = Form(...),
     date: str = Form(...),
     location: str = Form(...),
-    likes: int = Form(0),
     shares: int = Form(0),
     visibility: str = Form("unlisted"),
 ):
@@ -126,12 +132,12 @@ async def add_activity(
                 if visibility not in VISIBILITIES:
                     raise HTTPException(status_code=400, detail="无效的活动可见性")
                 # 向数据库插入活动数据
-                query = "INSERT INTO activities (name, label, date, location, likes, shares, visibility, share_token) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                query = "INSERT INTO activities (name, label, date, location, shares, visibility, share_token) VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 try:
                     result = mysql_queries.query(
                         mysql_queries.connection, 
                         query, 
-                        (name, label, date, location, likes, shares, visibility, new_share_token())
+                        (name, label, date, location, shares, visibility, new_share_token())
                     )
                     
                     if result:

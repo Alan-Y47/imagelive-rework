@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import config from '../../config';
 import withAuth from '../../contexts/withAuth';
 
-const fieldLabels = ['活动名称', '显示名称', '日期', '地点', '点赞', '分享', '可见性'];
-const fieldNames = ['name', 'label', 'date', 'location', 'likes', 'shares', 'visibility'];
+const fieldLabels = ['活动名称', '显示名称', '日期', '地点', '浏览量', '分享', '可见性'];
+const fieldNames = ['name', 'label', 'date', 'location', 'views', 'shares', 'visibility'];
 const visibilityLabels = { public: '公开', unlisted: '不公开', private: '私密' };
 const visibilityHelp = {
     public: '显示在所有访客的首页，任何人都可访问。',
@@ -107,7 +107,7 @@ function ActivityCard({ activity, refresh, coverRevision }) {
     return <article className="activity-admin-card">
         <div className="activity-cover"><img src={`${config.backendUrl}/getCoverImage?selectedActivity=${activity[0]}&v=${coverRevision}`} alt="" onLoad={event => { event.currentTarget.style.display = 'block'; event.currentTarget.nextElementSibling.style.display = 'none'; }} onError={event => { event.currentTarget.style.display = 'none'; event.currentTarget.nextElementSibling.style.display = ''; }} /><span>{activity[1] || activity[0]}</span></div>
         <div className="activity-card-body">
-            {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}{fieldNames[index] === 'visibility' ? <><select value={value || 'unlisted'} onChange={event => update(index, event.target.value)}>{Object.entries(visibilityLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>{visibilityHelp[value || 'unlisted']}</small></> : <input type={fieldNames[index] === 'date' ? 'date' : ([4, 5].includes(index) ? 'number' : 'text')} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} />}</label>)}</div> : <><div className="activity-title-row"><h2>{activity[1] || activity[0]}</h2><span className={`visibility-chip ${activity[6] || 'unlisted'}`}>{visibilityLabels[activity[6]] || '不公开'}</span></div><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>♡ {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
+            {editing ? <div className="activity-fields">{draft.map((value, index) => <label key={fieldNames[index]}>{fieldLabels[index]}{fieldNames[index] === 'visibility' ? <><select value={value || 'unlisted'} onChange={event => update(index, event.target.value)}>{Object.entries(visibilityLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select><small>{visibilityHelp[value || 'unlisted']}</small></> : <input type={fieldNames[index] === 'date' ? 'date' : ([4, 5].includes(index) ? 'number' : 'text')} min={[4, 5].includes(index) ? '0' : undefined} step={[4, 5].includes(index) ? '1' : undefined} value={value ?? ''} onChange={event => update(index, event.target.value)} disabled={index === 0} />}</label>)}</div> : <><div className="activity-title-row"><h2>{activity[1] || activity[0]}</h2><span className={`visibility-chip ${activity[6] || 'unlisted'}`}>{visibilityLabels[activity[6]] || '不公开'}</span></div><p>{activity[2]} · {activity[3]}</p><div className="activity-meta"><span>浏览 {activity[4]}</span><span>↗ {activity[5]}</span><code>{activity[0]}</code></div></>}
             <div className="card-actions"><CoverEditor name={activity[0]} label={activity[1]} onDone={refresh} />{!editing && activity[6] !== 'private' && <button className="soft-button" onClick={copyShareLink} disabled={copying}>{copying ? '生成中…' : copied ? '链接已复制' : '复制分享链接'}</button>}{editing ? <><button className="text-button" onClick={() => { setDraft(activity); setEditing(false); }}>取消</button><button className="primary-button" onClick={save} disabled={saving}>{saving ? '保存中…' : '保存信息'}</button></> : <><button className="soft-button" onClick={() => setEditing(true)}>编辑信息</button><button className="danger-button" onClick={remove}>删除</button></>}</div>
         </div>
     </article>;
@@ -121,7 +121,7 @@ function AddActivity({ refresh }) {
         event.preventDefault();
         const body = new FormData();
         Object.entries(form).forEach(([key, value]) => body.append(key, value));
-        body.append('likes', '0'); body.append('shares', '0'); if (cover) body.append('cover', cover);
+        body.append('shares', '0'); if (cover) body.append('cover', cover);
         const response = await api('/addActivity', { method: 'POST', body });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) return alert(data.detail || '创建活动失败');
@@ -137,7 +137,7 @@ function ActivityManage() {
     const refresh = async () => { const response = await api('/getActivities'); const data = await response.json(); setActivities(data.activities || []); setCoverRevision(Date.now()); };
     useEffect(() => { refresh().catch(() => alert('活动列表加载失败')); }, []);
     const visible = useMemo(() => activities.filter(item => `${item[0]} ${item[1]} ${item[3]}`.toLowerCase().includes(query.toLowerCase())), [activities, query]);
-    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、封面与可见范围。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} coverRevision={coverRevision} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
+    return <main className="admin-page page-enter"><header className="admin-page-header"><div><span className="eyebrow">ACTIVITY STUDIO</span><h1>活动管理</h1><p>维护活动信息、浏览量、封面与可见范围。</p></div><div className="header-actions"><input className="admin-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索活动" /><AddActivity refresh={refresh} /></div></header><div className="activity-admin-grid">{visible.map(activity => <ActivityCard key={activity[0]} activity={activity} refresh={refresh} coverRevision={coverRevision} />)}</div>{visible.length === 0 && <div className="empty-state">没有匹配的活动</div>}</main>;
 }
 
 export default withAuth(ActivityManage);

@@ -70,7 +70,6 @@ async def get_images_backend(request: Request):
                                 'upload_time': photo[2].strftime("%Y-%m-%d %H:%M:%S"),
                                 'uploader': photo[3],
                                 'state': photo[4],
-                                'likes': photo[5],
                                 'reviewer': photo[6],
 
                             })
@@ -117,7 +116,6 @@ async def get_images_frontend(request: Request, response: Response, selectedActi
                     'upload_time': photo[2].strftime("%Y-%m-%d %H:%M:%S"),
                     'uploader': photo[3],
                     'state': photo[4],
-                    'likes': photo[5],
                     'reviewer': photo[6],
 
                 })
