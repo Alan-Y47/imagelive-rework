@@ -24,9 +24,19 @@ NEXT_PUBLIC_BACKEND_URL=https://image.alany47.com:47840
 ```bash
 MYSQL_PASSWORD=change-me
 COOKIE_DOMAIN=image.alany47.com
+COOKIE_SECURE=true
+AUTH_SECRET=replace-with-a-long-random-secret
 BACKEND_ORIGIN=https://image.alany47.com:47840
 FRONTEND_ORIGIN=https://image.alany47.com:47839
 ```
+
+## 活动可见性
+
+- `public`（公开）：显示在所有访客首页，任何人都可访问。
+- `unlisted`（不公开）：新活动的默认值。访客需通过后台生成的分享链接首次进入；授权会保存在该浏览器中，之后活动也会显示在其首页。
+- `private`（私密）：访客无法访问，已有的不公开访问授权也会立即失效；后台仍可管理活动与图片。
+
+后端启动时会幂等补充可见性、分享凭证及浏览器授权表，不会重建或清空已有活动数据。生产环境应配置固定且保密的 `AUTH_SECRET`，修改该值会使已有管理员登录失效。
 
 ## 本地开发
 

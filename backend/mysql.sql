@@ -31,13 +31,31 @@ CREATE TABLE `activities` (
   `likes` int DEFAULT '0',
   `shares` int DEFAULT '0',
   `location` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `visibility` enum('public','unlisted','private') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'unlisted',
+  `share_token` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`),
-  KEY `idx_date` (`date`)
+  KEY `idx_date` (`date`),
+  UNIQUE KEY `uq_activities_share_token` (`share_token`)
 ) ENGINE=InnoDB AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Browser grants created by valid unlisted activity share links
+--
+
+DROP TABLE IF EXISTS `activity_access_grants`;
+CREATE TABLE `activity_access_grants` (
+  `visitor_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `activity_id` int NOT NULL,
+  `granted_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `last_seen` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`visitor_hash`,`activity_id`),
+  KEY `idx_activity_access_activity` (`activity_id`),
+  CONSTRAINT `activity_access_activity_fk` FOREIGN KEY (`activity_id`) REFERENCES `activities` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
 -- Application settings and per-minute project statistics

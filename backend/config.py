@@ -31,6 +31,11 @@ config = {
     "headimagefolder": str(DATA_ROOT / "headimages"),
     "thumbnailfolder": str(DATA_ROOT / "thumbnails"),
     "domain": os.getenv("COOKIE_DOMAIN", "image.alany47.com"),
+    "cookie_secure": os.getenv(
+        "COOKIE_SECURE",
+        str(os.getenv("BACKEND_ORIGIN", "https://image.alany47.com:47840").startswith("https://")),
+    ).lower() in {"1", "true", "yes"},
+    "auth_secret": os.getenv("AUTH_SECRET", ""),
     "location": os.getenv(
         "BACKEND_ORIGIN", "https://image.alany47.com:47840"
     ).rstrip("/"),

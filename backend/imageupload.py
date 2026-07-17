@@ -10,6 +10,7 @@ from jose import JWTError, jwt
 from login import hash_password
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
+from activity_access import get_activity, require_activity_access
 
 router = APIRouter()
 register_heif_opener()
@@ -21,7 +22,7 @@ async def upload_identity(request: Request) -> tuple[str, str | None]:
     token = request.cookies.get("access_token") or request.cookies.get("jwt")
     if token:
         try:
-            username = jwt.decode(token, "secret", algorithms=["HS256"]).get("sub")
+            username = jwt.decode(token, config["auth_secret"], algorithms=["HS256"]).get("sub")
             if username and await get_user_auth(username):
                 return username, await get_user_auth(username)
         except JWTError:
@@ -54,8 +55,7 @@ def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: st
 
 @router.post("/uploadImages")
 async def upload_images(request: Request, files: list[UploadFile] = File(...), activity_name: str = Form(...)):
-    if not mysql_queries.query(mysql_queries.connection, "SELECT 1 FROM activities WHERE name = %s", (activity_name,)):
-        raise HTTPException(status_code=404, detail="活动不存在")
+    require_activity_access(request, get_activity(activity_name))
 
     username, auth = await upload_identity(request)
     state = "approved" if auth == "admin" else "justupload"

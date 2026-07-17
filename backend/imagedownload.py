@@ -1,5 +1,5 @@
 import mysql_queries
-from fastapi import APIRouter, HTTPException, Depends, Cookie , Request
+from fastapi import APIRouter, HTTPException, Depends, Cookie , Request, Response
 from account import get_user_auth
 from jose import JWTError, jwt
 from config import config
@@ -10,9 +10,9 @@ from stats import (
     download_rate_limiter,
     get_client_key,
     get_download_limit_mbps,
-    get_photo_activity,
     record_activity_traffic,
 )
+from activity_access import get_activity, get_photo_activity, mark_private_response, require_activity_access, require_photo_access
 
 router = APIRouter()
 
@@ -37,7 +37,7 @@ async def get_images_backend(request: Request):
         raise HTTPException(status_code=400, detail="未登录")
     try:
         # 验证权限
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -85,7 +85,10 @@ async def get_images_backend(request: Request):
     
 
 @router.get("/getImagesFrontend/{selectedActivity}")
-async def get_images_frontend(selectedActivity: str):
+async def get_images_frontend(request: Request, response: Response, selectedActivity: str):
+
+    require_activity_access(request, get_activity(selectedActivity), allow_staff=False)
+    mark_private_response(response)
 
     # 查询数据库
     query = "SELECT * FROM photos WHERE activity_name = %s AND state = 'approved'"
@@ -126,20 +129,22 @@ async def get_images_frontend(selectedActivity: str):
                     
             
 @router.get("/image/{photo_id}")
-async def get_image(photo_id: str):
+async def get_image(request: Request, photo_id: str):
+    activity = require_photo_access(request, get_photo_activity(photo_id))
     photo_id, file_path, _ = find_original_file(photo_id)
     if file_path:
-        record_activity_traffic(get_photo_activity(photo_id), os.path.getsize(file_path))
-        return FileResponse(file_path)
+        record_activity_traffic(activity["name"], os.path.getsize(file_path))
+        return FileResponse(file_path, headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
     raise HTTPException(status_code=404, detail="图片不存在")
 
 @router.get("/imagedownload/{photo_id}")
 async def download_image(request: Request, photo_id: str):
+    activity = require_photo_access(request, get_photo_activity(photo_id))
     photo_id, file_path, extension = find_original_file(photo_id)
     if not file_path:
         raise HTTPException(status_code=404, detail="图片不存在")
 
-    activity_name = get_photo_activity(photo_id)
+    activity_name = activity["name"]
     client_key = get_client_key(request)
     limit_mbps = get_download_limit_mbps()
     bytes_per_second = limit_mbps * 1_000_000 / 8
@@ -165,20 +170,23 @@ async def download_image(request: Request, photo_id: str):
             "Content-Disposition": f'attachment; filename="{photo_id}{extension}"',
             "Content-Length": str(os.path.getsize(file_path)),
             "X-Download-Limit-Mbps": str(limit_mbps),
+            "Cache-Control": "private, no-store",
+            "Vary": "Cookie",
         },
     )
 
 
 @router.get("/thumbnail/{photo_id}")
-async def get_thumbnail(photo_id: str):
+async def get_thumbnail(request: Request, photo_id: str):
     # 如果photo_id已经包含扩展名，先移除它
     photo_id = photo_id.split('.')[0]
+    activity = require_photo_access(request, get_photo_activity(photo_id))
 
     # 返回缩略图
     thumb_path = os.path.join(config['thumbnailfolder'], f"{photo_id}.webp")
     if os.path.exists(thumb_path):
-        record_activity_traffic(get_photo_activity(photo_id), os.path.getsize(thumb_path))
-        return FileResponse(thumb_path)
+        record_activity_traffic(activity["name"], os.path.getsize(thumb_path))
+        return FileResponse(thumb_path, headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
     raise HTTPException(status_code=404, detail="缩略图不存在")
 
 
@@ -187,6 +195,7 @@ async def get_thumbnail(photo_id: str):
 async def get_cover_image(request: Request):
     # 提取请求体当中的SelectedActivity
     selected_activity = request.query_params.get("selectedActivity")
+    require_activity_access(request, get_activity(selected_activity))
     # 直接去'headimagefolder'文件夹下找selectedActivity.png或者selectedActivity.jpg
     # 如果找到就返回，找不到就返回404
     jpg_path = os.path.join(config['headimagefolder'], f"{selected_activity}.jpg")
@@ -194,16 +203,17 @@ async def get_cover_image(request: Request):
 
     if os.path.exists(jpg_path):
         record_activity_traffic(selected_activity, os.path.getsize(jpg_path))
-        return FileResponse(jpg_path)
+        return FileResponse(jpg_path, headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
     elif os.path.exists(png_path):
         record_activity_traffic(selected_activity, os.path.getsize(png_path))
-        return FileResponse(png_path)
+        return FileResponse(png_path, headers={"Cache-Control": "private, no-store", "Vary": "Cookie"})
     raise HTTPException(status_code=404, detail="图片不存在")
 
 @router.get("/getImagesize")
 async def get_imagesize(request: Request):
     # 提取请求体当中的imageId
     image_id = request.query_params.get("imageId")
+    require_photo_access(request, get_photo_activity(image_id))
     # 直接去'imagefolder'文件夹下找imageId.png或者imageId.jpg
     # 如果找到就返回以kb为单位的大小，找不到就返回404
     jpg_path = os.path.join(config['imagefolder'], f"{image_id}.jpg")

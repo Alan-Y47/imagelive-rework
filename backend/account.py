@@ -6,6 +6,7 @@ from jose import JWTError, jwt
 from datetime import datetime, timedelta
 import mysql_queries  
 from login import authenticate_user, authenticate_password, create_access_token, hash_password
+from config import config
 
 router = APIRouter()
 from pydantic import BaseModel
@@ -29,7 +30,7 @@ async def change_password(request: Request, password_data: PasswordChange):
         
     #通过jwt解析cookie，获取用户名
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         # print(username)
         # print(new_password)
@@ -68,7 +69,7 @@ async def get_auth_endpoint(request: Request):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -91,7 +92,7 @@ async def changeauth(request: Request, auth_data: AuthChange):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -125,7 +126,7 @@ async def deleteuser(request: Request, username_data: Username):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -170,7 +171,7 @@ async def accountList(request: Request):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
@@ -205,7 +206,7 @@ async def adduser(request: Request):
     if access_token is None:
         raise HTTPException(status_code=400, detail="未登录")
     try:
-        payload = jwt.decode(access_token, "secret", algorithms=["HS256"])
+        payload = jwt.decode(access_token, config["auth_secret"], algorithms=["HS256"])
         username: str = payload.get("sub")
         auth = await get_user_auth(username)
         if auth is not None:
