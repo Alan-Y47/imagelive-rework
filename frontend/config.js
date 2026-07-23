@@ -2,7 +2,7 @@ const trimTrailingSlash = (value) => value.replace(/\/+$/, '');
 
 const config = {
     backendUrl: trimTrailingSlash(
-        process.env.NEXT_PUBLIC_BACKEND_URL || 'https://image.alany47.com:444'
+        process.env.NEXT_PUBLIC_BACKEND_URL || '/api'
     ),
     faviconpath: process.env.NEXT_PUBLIC_FAVICON_PATH || '/logo.svg',
     logopath: process.env.NEXT_PUBLIC_LOGO_PATH || '/logo.svg',

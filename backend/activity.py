@@ -5,6 +5,7 @@ from account import get_user_auth
 from jose import JWTError, jwt
 import os
 from config import config
+from media_storage import cover_key, get_media_storage, original_key, thumbnail_key
 #传文件
 from fastapi import File, UploadFile
 
@@ -131,6 +132,12 @@ async def add_activity(
             if auth == "contributer" or auth == "admin":
                 if visibility not in VISIBILITIES:
                     raise HTTPException(status_code=400, detail="无效的活动可见性")
+                cover_extension = None
+                if cover and cover.filename:
+                    cover_extension = os.path.splitext(cover.filename)[1].lower()
+                    cover_extension = ".jpg" if cover_extension == ".jpeg" else cover_extension
+                    if cover_extension not in (".jpg", ".png"):
+                        raise HTTPException(status_code=400, detail="封面仅支持 JPG 或 PNG 格式")
                 # 向数据库插入活动数据
                 query = "INSERT INTO activities (name, label, date, location, shares, visibility, share_token) VALUES (%s, %s, %s, %s, %s, %s, %s)"
                 try:
@@ -142,24 +149,28 @@ async def add_activity(
                     
                     if result:
                         # 如果有上传封面图片，保存图片
-                        if cover:
-                            # 获取文件扩展名并转换为小写
-                            file_extension = os.path.splitext(cover.filename)[1].lower()
-                            # 使用活动名称作为文件名，'headimagefolder'
-                            file_path = os.path.join(config['headimagefolder'], f"{name}{file_extension}")
-                            
-                            # 保存文件
+                        if cover and cover_extension:
                             try:
-                                with open(file_path, "wb") as buffer:
-                                    content = await cover.read()
-                                    buffer.write(content)
-                                
+                                get_media_storage().put(
+                                    cover_key(name, cover_extension),
+                                    await cover.read(),
+                                    "image/jpeg" if cover_extension == ".jpg" else "image/png",
+                                )
                             except Exception as e:
-                                # 如果保存图片失败，记录错误但不影响活动创建
-                                print(f"保存封面图片失败: {str(e)}")
+                                mysql_queries.query(
+                                    mysql_queries.connection,
+                                    "DELETE FROM activities WHERE name = %s",
+                                    (name,),
+                                )
+                                raise HTTPException(
+                                    status_code=502,
+                                    detail=f"封面保存失败: {str(e)}",
+                                )
                                 
                         return {"success": True}
                     raise HTTPException(status_code=400, detail="添加失败")
+                except HTTPException:
+                    raise
                 except Exception as e:
                     raise HTTPException(status_code=400, detail=str(e))
             raise HTTPException(status_code=400, detail="权限不足")
@@ -197,14 +208,15 @@ async def update_activity_cover(
         if extension not in (".jpg", ".png"):
             raise HTTPException(status_code=400, detail="封面仅支持 JPG 或 PNG 格式")
 
+        storage = get_media_storage()
+        storage.put(
+            cover_key(name, extension),
+            await cover.read(),
+            "image/jpeg" if extension == ".jpg" else "image/png",
+        )
         for old_extension in (".jpg", ".png"):
-            old_path = os.path.join(config["headimagefolder"], f"{name}{old_extension}")
-            if os.path.exists(old_path):
-                os.remove(old_path)
-
-        destination = os.path.join(config["headimagefolder"], f"{name}{extension}")
-        with open(destination, "wb") as output:
-            output.write(await cover.read())
+            if old_extension != extension:
+                storage.delete(cover_key(name, old_extension))
         return {"success": True}
     except JWTError:
         raise HTTPException(status_code=401, detail="登录已失效")
@@ -236,46 +248,27 @@ async def delete_activity(request: Request):
                     if result:  # 如果有照片需要删除
                         for photo in result:
                             photo_id = str(photo[0])
-                            # 原图文件路径列表
-                            file_paths = [
-                                os.path.join(config['imagefolder'], photo_id + ext)
-                                for ext in ['.png', '.jpg']
-                            ]
-                            
-                            # 添加缩略图路径
-                            thumb_path = os.path.join(config['thumbnailfolder'], f"{photo_id}.webp")
-                            
-                            # 删除原图
-                            for path in file_paths:
-                                if os.path.exists(path):
-                                    try:
-                                        os.remove(path)
-                                    except Exception as e:
-                                        print(f"删除文件 {path} 失败: {str(e)}")
-                            
-                            # 删除缩略图
-                            try:
-                                if os.path.exists(thumb_path):
-                                    os.remove(thumb_path)
-                            except Exception as e:
-                                print(f"删除缩略图 {thumb_path} 失败: {str(e)}")
+                            storage = get_media_storage()
+                            for key in (
+                                original_key(photo_id, ".png"),
+                                original_key(photo_id, ".jpg"),
+                                thumbnail_key(photo_id),
+                            ):
+                                try:
+                                    storage.delete(key)
+                                except Exception as e:
+                                    print(f"删除文件 {key} 失败: {str(e)}")
                             
                 except Exception as e:
                     raise HTTPException(status_code=400, detail=f"删除照片失败: {str(e)}")
                 
-                #删除封面图，可能是jpg或者png
-                file_paths = [
-                    os.path.join(config['headimagefolder'], name + ext)
-                    for ext in ['.png', '.jpg']
-                ]
-                for path in file_paths:
-                    if os.path.exists(path):
-                        try:
-                            os.remove(path)
-                            break  # 找到并删除文件后就跳出内层循环
-                        except Exception as e:
-                            print(f"删除文件 {path} 失败: {str(e)}")
-                            continue
+                # 删除封面图，可能是 jpg 或 png
+                storage = get_media_storage()
+                for extension in (".png", ".jpg"):
+                    try:
+                        storage.delete(cover_key(name, extension))
+                    except Exception as e:
+                        print(f"删除封面失败: {str(e)}")
                 
                 #删除数据库中的活动
                 query = "DELETE FROM activities WHERE name = %s"
