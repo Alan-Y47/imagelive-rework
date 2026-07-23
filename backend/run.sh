@@ -2,7 +2,7 @@
 set -euo pipefail
 
 host="${BACKEND_HOST:-0.0.0.0}"
-port="${BACKEND_PORT:-47840}"
+port="${BACKEND_PORT:-444}"
 workers="${BACKEND_WORKERS:-4}"
 
 args=(
