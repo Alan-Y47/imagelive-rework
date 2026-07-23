@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 import mysql_queries
 import login
@@ -12,7 +14,7 @@ import activity_access
 from config import config
 
 
-app = FastAPI()
+app = FastAPI(root_path=os.getenv("ROOT_PATH", "").rstrip("/"))
 
 app.include_router(login.router)
 app.include_router(account.router)

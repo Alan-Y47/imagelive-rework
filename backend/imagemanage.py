@@ -1,12 +1,10 @@
-import os
-
 import mysql_queries
 from account import get_user_auth
 from config import config
+from media_storage import get_media_storage, original_key, thumbnail_key
 from fastapi import APIRouter, HTTPException, Request
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
-from config import config
 
 router = APIRouter()
 
@@ -70,14 +68,14 @@ async def delete_image(request: Request, image_data: ImageDeletion):
     deleted = mysql_queries.query(mysql_queries.connection, "DELETE FROM photos WHERE id = %s", (image_data.id,))
     if not deleted:
         raise HTTPException(status_code=404, detail="图片不存在")
-    for path in (
-        os.path.join(config["imagefolder"], f"{image_data.id}.jpg"),
-        os.path.join(config["imagefolder"], f"{image_data.id}.png"),
-        os.path.join(config["thumbnailfolder"], f"{image_data.id}.webp"),
+    storage = get_media_storage()
+    for key in (
+        original_key(image_data.id, ".jpg"),
+        original_key(image_data.id, ".png"),
+        thumbnail_key(image_data.id),
     ):
         try:
-            if os.path.exists(path):
-                os.remove(path)
-        except OSError:
+            storage.delete(key)
+        except Exception:
             pass
     return {"success": True}

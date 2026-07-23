@@ -38,7 +38,12 @@ class ImageUploadFormatTests(unittest.TestCase):
 
             with patch.dict(
                 imageupload.config,
-                {"imagefolder": image_folder, "thumbnailfolder": thumbnail_folder},
+                {
+                    "data_root": directory,
+                    "imagefolder": image_folder,
+                    "thumbnailfolder": thumbnail_folder,
+                    "media": {},
+                },
             ):
                 imageupload.save_photo(7, image, converted.getvalue(), ".hif")
 

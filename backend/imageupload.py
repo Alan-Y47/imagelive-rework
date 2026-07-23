@@ -11,6 +11,7 @@ from login import hash_password
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 from activity_access import get_activity, require_activity_access
+from media_storage import get_media_storage, original_key, thumbnail_key
 
 router = APIRouter()
 register_heif_opener()
@@ -42,16 +43,31 @@ async def upload_identity(request: Request) -> tuple[str, str | None]:
 
 def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: str) -> None:
     storage_extension = ".jpg" if extension == ".jpeg" or extension in HEIF_EXTENSIONS else extension
-    with open(os.path.join(config["imagefolder"], f"{photo_id}{storage_extension}"), "wb") as target:
-        target.write(original)
-
     thumbnail = image.copy()
     ratio = 1024 / max(thumbnail.size)
     if ratio < 1:
         thumbnail = thumbnail.resize(tuple(int(size * ratio) for size in thumbnail.size), Image.Resampling.LANCZOS)
     if thumbnail.mode not in ("RGB", "RGBA"):
         thumbnail = thumbnail.convert("RGB")
-    thumbnail.save(os.path.join(config["thumbnailfolder"], f"{photo_id}.webp"), "WEBP", quality=85)
+    encoded_thumbnail = io.BytesIO()
+    thumbnail.save(encoded_thumbnail, "WEBP", quality=85)
+
+    storage = get_media_storage()
+    image_key = original_key(photo_id, storage_extension)
+    storage.put(
+        image_key,
+        original,
+        "image/jpeg" if storage_extension == ".jpg" else "image/png",
+    )
+    try:
+        storage.put(
+            thumbnail_key(photo_id),
+            encoded_thumbnail.getvalue(),
+            "image/webp",
+        )
+    except Exception:
+        storage.delete(image_key)
+        raise
 
 
 @router.post("/uploadImages")

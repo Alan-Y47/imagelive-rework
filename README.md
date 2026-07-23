@@ -6,20 +6,21 @@ ImageLive 是一个面向活动现场的开源图片直播平台，包含公开�
 
 ## 服务入口
 
-- 前端默认端口：`443`（标准 HTTPS）
-- 后端默认端口：`444`
+- 网站入口：`https://image.alany47.com`（标准 HTTPS 443）
 - 管理入口：`/admin`
-- 后端 API 文档：`/docs`
+- 后端 API：同源 `/api`
+- 后端 API 文档：`/api/docs`
+- 图片入口：`https://media.alany47.com`（标准 HTTPS 443）
 
 ## 配置
 
 前端配置通过环境变量提供，示例见 `frontend/.env.example`。生产环境至少应设置：
 
 ```bash
-NEXT_PUBLIC_BACKEND_URL=https://image.alany47.com:444
+NEXT_PUBLIC_BACKEND_URL=/api
 ```
 
-后端配置通过环境变量提供，示例见 `backend/.env.example`。生产环境至少应设置 MySQL 密码、Cookie 域名和前后端来源：
+后端配置通过环境变量提供，示例见 `backend/.env.example`。生产环境至少应设置 MySQL、Cookie、媒体存储和签名参数：
 
 ```bash
 MYSQL_PASSWORD=change-me
@@ -27,9 +28,20 @@ MYSQL_HOST=db.alany47.com
 COOKIE_DOMAIN=image.alany47.com
 COOKIE_SECURE=true
 AUTH_SECRET=replace-with-a-long-random-secret
-BACKEND_ORIGIN=https://image.alany47.com:444
+BACKEND_ORIGIN=https://image.alany47.com/api
 FRONTEND_ORIGIN=https://image.alany47.com
+MEDIA_STORAGE_ORIGIN=http://127.0.0.1:445/internal-media
+MEDIA_STORAGE_USER=imagelive-storage
+MEDIA_STORAGE_PASSWORD=replace-with-a-long-random-password
+MEDIA_PUBLIC_ORIGIN=https://media.alany47.com
+MEDIA_URL_SECRET=replace-with-a-long-random-secret
 ```
+
+## 媒体存储与 CDN
+
+生产部署把原图、缩略图和活动封面写入独立媒体服务器。浏览器不会直接获得存储接口权限：每次读取都先访问 `/api` 完成活动可见性、分享授权和图片审核状态检查，再由后端签发带过期时间的 `media.alany47.com:443` URL。公开活动使用较长有效期，不公开、私密及待审核内容使用短有效期。
+
+`MEDIA_STORAGE_ORIGIN` 是仅允许应用服务器访问的 WebDAV 写入入口；示例中的 `127.0.0.1:445` 由随仓库提供的 Nginx 配置转发到 `https://db.alany47.com:443`，并验证远端证书。`MEDIA_PUBLIC_ORIGIN` 是只读媒体入口，可作为 CDN 回源域名。两者使用不同的访问控制。生产环境由 Nginx 在 `image.alany47.com:443` 统一反向代理前端和 `/api/`，Node 与 FastAPI 仅监听回环地址。
 
 ## 活动可见性
 
@@ -64,6 +76,6 @@ cd backend
 ./run.sh
 ```
 
-若由服务自身终止 TLS，请设置 `TLS_CERT_FILE` 和 `TLS_KEY_FILE`；使用反向代理时可省略。
+推荐由 Nginx 统一终止 TLS；前端监听 `127.0.0.1:3000`，后端监听 `127.0.0.1:444`。这样浏览器和 CDN 都只需访问标准 443 端口。
 
 源码仓库：<https://github.com/Alan-Y47/imagelive-rework>
