@@ -33,7 +33,7 @@ FRONTEND_ORIGIN=https://image.alany47.com
 MEDIA_STORAGE_ORIGIN=http://127.0.0.1:445/internal-media
 MEDIA_STORAGE_USER=imagelive-storage
 MEDIA_STORAGE_PASSWORD=replace-with-a-long-random-password
-MEDIA_PUBLIC_ORIGIN=https://media.alany47.com
+MEDIA_PUBLIC_ORIGIN=https://image.alany47.com/media
 MEDIA_URL_SECRET=replace-with-a-long-random-secret
 ```
 
@@ -41,7 +41,7 @@ MEDIA_URL_SECRET=replace-with-a-long-random-secret
 
 生产部署把原图、缩略图和活动封面写入独立媒体服务器。浏览器不会直接获得存储接口权限：每次读取都先访问 `/api` 完成活动可见性、分享授权和图片审核状态检查，再由后端签发带过期时间的 `media.alany47.com:443` URL。公开活动使用较长有效期，不公开、私密及待审核内容使用短有效期。
 
-`MEDIA_STORAGE_ORIGIN` 是仅允许应用服务器访问的 WebDAV 写入入口；示例中的 `127.0.0.1:445` 由随仓库提供的 Nginx 配置转发到 `https://db.alany47.com:443`，并验证远端证书。`MEDIA_PUBLIC_ORIGIN` 是只读媒体入口，可作为 CDN 回源域名。两者使用不同的访问控制。生产环境由 Nginx 在 `image.alany47.com:443` 统一反向代理前端和 `/api/`，Node 与 FastAPI 仅监听回环地址。
+`MEDIA_STORAGE_ORIGIN` 是仅允许应用服务器访问的 WebDAV 写入入口；示例中的 `127.0.0.1:445` 由随仓库提供的 Nginx 配置转发到 `https://db.alany47.com:443`，并验证远端证书。`MEDIA_PUBLIC_ORIGIN` 是只读媒体入口：EdgeOne 从 `image.alany47.com:443` 回源，新服务器再通过 HTTPS 443 读取旧服务器上的签名媒体，因此图片仍只占用旧服务器的 1TB 数据盘。生产环境由 Nginx 在 `image.alany47.com:443` 统一反向代理前端、`/api/` 与 `/media/`，Node 与 FastAPI 仅监听回环地址。
 
 ## 活动可见性
 
