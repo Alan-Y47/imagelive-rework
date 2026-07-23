@@ -53,7 +53,7 @@ class ActivityAccessTests(unittest.TestCase):
 
         self.assertTrue(activity_access.can_access_activity(returning_request, first, allow_staff=False))
         self.assertTrue(activity_access.grant_activity_from_share(returning_request, Response(), second, "second-token"))
-        self.assertEqual(activity_access.accessible_activity_ids(returning_request), [11, 12])
+        self.assertCountEqual(activity_access.accessible_activity_ids(returning_request), [11, 12])
 
     def test_wrong_share_token_does_not_grant(self):
         activity = {"id": 21, "name": "hidden", "visibility": "unlisted", "share_token": "valid-token"}

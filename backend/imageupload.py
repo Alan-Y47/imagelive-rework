@@ -14,7 +14,8 @@ from activity_access import get_activity, require_activity_access
 
 router = APIRouter()
 register_heif_opener()
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
+HEIF_EXTENSIONS = {".heic", ".heif", ".hif"}
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png"} | HEIF_EXTENSIONS
 
 
 async def upload_identity(request: Request) -> tuple[str, str | None]:
@@ -40,7 +41,7 @@ async def upload_identity(request: Request) -> tuple[str, str | None]:
 
 
 def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: str) -> None:
-    storage_extension = ".jpg" if extension in {".jpeg", ".heic", ".heif"} else extension
+    storage_extension = ".jpg" if extension == ".jpeg" or extension in HEIF_EXTENSIONS else extension
     with open(os.path.join(config["imagefolder"], f"{photo_id}{storage_extension}"), "wb") as target:
         target.write(original)
 
@@ -73,7 +74,7 @@ async def upload_images(request: Request, files: list[UploadFile] = File(...), a
             image = ImageOps.exif_transpose(Image.open(io.BytesIO(contents)))
             image.load()
             original = contents
-            if extension in {".heic", ".heif"}:
+            if extension in HEIF_EXTENSIONS:
                 converted = io.BytesIO()
                 image.convert("RGB").save(converted, "JPEG", quality=95)
                 original = converted.getvalue()
@@ -97,7 +98,7 @@ async def upload_images(request: Request, files: list[UploadFile] = File(...), a
             failed_files.append(filename)
 
     if not uploaded_files:
-        raise HTTPException(status_code=400, detail="没有可上传的有效图片，请使用 JPG、PNG、HEIC 或 HEIF 格式")
+        raise HTTPException(status_code=400, detail="没有可上传的有效图片，请使用 JPG、PNG、HEIC、HEIF 或 HIF 格式")
     message = "上传成功，照片已直接公开" if state == "approved" else "上传成功，请等待管理员审核"
     return {
         "success": True,
