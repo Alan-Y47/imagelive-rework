@@ -6,8 +6,8 @@ ImageLive 是一个面向活动现场的开源图片直播平台，包含公开�
 
 ## 服务入口
 
-- 前端默认端口：`47839`
-- 后端默认端口：`47840`
+- 前端默认端口：`443`（标准 HTTPS）
+- 后端默认端口：`444`
 - 管理入口：`/admin`
 - 后端 API 文档：`/docs`
 
@@ -16,18 +16,19 @@ ImageLive 是一个面向活动现场的开源图片直播平台，包含公开�
 前端配置通过环境变量提供，示例见 `frontend/.env.example`。生产环境至少应设置：
 
 ```bash
-NEXT_PUBLIC_BACKEND_URL=https://image.alany47.com:47840
+NEXT_PUBLIC_BACKEND_URL=https://image.alany47.com:444
 ```
 
 后端配置通过环境变量提供，示例见 `backend/.env.example`。生产环境至少应设置 MySQL 密码、Cookie 域名和前后端来源：
 
 ```bash
 MYSQL_PASSWORD=change-me
+MYSQL_HOST=db.alany47.com
 COOKIE_DOMAIN=image.alany47.com
 COOKIE_SECURE=true
 AUTH_SECRET=replace-with-a-long-random-secret
-BACKEND_ORIGIN=https://image.alany47.com:47840
-FRONTEND_ORIGIN=https://image.alany47.com:47839
+BACKEND_ORIGIN=https://image.alany47.com:444
+FRONTEND_ORIGIN=https://image.alany47.com
 ```
 
 ## 活动可见性
@@ -49,7 +50,7 @@ npm run dev
 ```bash
 cd backend
 pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 47840
+uvicorn main:app --host 0.0.0.0 --port 444
 ```
 
 首次运行前，请创建 MySQL 数据库并导入 `backend/mysql.sql`。

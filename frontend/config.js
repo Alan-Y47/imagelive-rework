@@ -2,7 +2,7 @@ const trimTrailingSlash = (value) => value.replace(/\/+$/, '');
 
 const config = {
     backendUrl: trimTrailingSlash(
-        process.env.NEXT_PUBLIC_BACKEND_URL || 'https://image.alany47.com:47840'
+        process.env.NEXT_PUBLIC_BACKEND_URL || 'https://image.alany47.com:444'
     ),
     faviconpath: process.env.NEXT_PUBLIC_FAVICON_PATH || '/logo.svg',
     logopath: process.env.NEXT_PUBLIC_LOGO_PATH || '/logo.svg',
@@ -14,7 +14,7 @@ const config = {
     sslcertpath: process.env.SSL_CERT_PATH || '/etc/imagelive/tls/fullchain.pem',
     sslkeypath: process.env.SSL_KEY_PATH || '/etc/imagelive/tls/privkey.pem',
     host: process.env.HOST || '0.0.0.0',
-    port: Number(process.env.PORT || 47839)
+    port: Number(process.env.PORT || 443)
 };
 
 export default config;

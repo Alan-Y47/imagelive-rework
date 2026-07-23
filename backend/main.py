@@ -31,8 +31,8 @@ allowed_origins = list(dict.fromkeys(filter(None, [
     config["location"],
     config["frontlocation2"],
     config["frontlocation3"],
-    "http://localhost:47839",
-    "https://localhost:47839",
+    "http://localhost:443",
+    "https://localhost",
 ])))
 
 app.add_middleware(

@@ -33,17 +33,17 @@ config = {
     "domain": os.getenv("COOKIE_DOMAIN", "image.alany47.com"),
     "cookie_secure": os.getenv(
         "COOKIE_SECURE",
-        str(os.getenv("BACKEND_ORIGIN", "https://image.alany47.com:47840").startswith("https://")),
+        str(os.getenv("BACKEND_ORIGIN", "https://image.alany47.com:444").startswith("https://")),
     ).lower() in {"1", "true", "yes"},
     "auth_secret": os.getenv("AUTH_SECRET", ""),
     "location": os.getenv(
-        "BACKEND_ORIGIN", "https://image.alany47.com:47840"
+        "BACKEND_ORIGIN", "https://image.alany47.com:444"
     ).rstrip("/"),
     "frontlocation": os.getenv(
-        "FRONTEND_ORIGIN", "https://image.alany47.com:47839"
+        "FRONTEND_ORIGIN", "https://image.alany47.com"
     ).rstrip("/"),
     "frontlocation2": os.getenv(
-        "FRONTEND_ORIGIN_2", "http://localhost:47839"
+        "FRONTEND_ORIGIN_2", "https://localhost"
     ).rstrip("/"),
     "frontlocation3": os.getenv("FRONTEND_ORIGIN_3", "").rstrip("/"),
 }
