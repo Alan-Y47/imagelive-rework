@@ -11,6 +11,7 @@ import imagemanage
 import index
 import stats
 import activity_access
+import media_records
 from config import config
 
 
@@ -74,6 +75,7 @@ def ensure_schema_once():
     try:
         activity_access.ensure_activity_access_schema()
         stats.ensure_stats_schema()
+        media_records.ensure_media_schema()
     finally:
         mysql_queries.query(
             mysql_queries.connection,

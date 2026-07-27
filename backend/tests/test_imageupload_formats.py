@@ -45,11 +45,17 @@ class ImageUploadFormatTests(unittest.TestCase):
                     "media": {},
                 },
             ):
-                imageupload.save_photo(7, image, converted.getvalue(), ".hif")
+                imageupload.save_photo(
+                    "AbCdEf123456",
+                    image,
+                    converted.getvalue(),
+                    ".hif",
+                )
 
-            self.assertTrue(os.path.exists(os.path.join(image_folder, "7.jpg")))
-            self.assertFalse(os.path.exists(os.path.join(image_folder, "7.hif")))
-            self.assertTrue(os.path.exists(os.path.join(thumbnail_folder, "7.webp")))
+            public_folder = os.path.join(directory, "public")
+            self.assertTrue(os.path.exists(os.path.join(public_folder, "AbCdEf123456.jpg")))
+            self.assertFalse(os.path.exists(os.path.join(public_folder, "AbCdEf123456.hif")))
+            self.assertTrue(os.path.exists(os.path.join(public_folder, "AbCdEf123456.webp")))
 
 
 if __name__ == "__main__":

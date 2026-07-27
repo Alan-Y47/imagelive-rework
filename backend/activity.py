@@ -5,7 +5,16 @@ from account import get_user_auth
 from jose import JWTError, jwt
 import os
 from config import config
-from media_storage import cover_key, get_media_storage, original_key, thumbnail_key
+from media_records import new_media_token
+from media_storage import (
+    cover_key,
+    get_media_storage,
+    legacy_cover_key,
+    legacy_original_key,
+    legacy_thumbnail_key,
+    original_key,
+    thumbnail_key,
+)
 #传文件
 from fastapi import File, UploadFile
 
@@ -138,13 +147,29 @@ async def add_activity(
                     cover_extension = ".jpg" if cover_extension == ".jpeg" else cover_extension
                     if cover_extension not in (".jpg", ".png"):
                         raise HTTPException(status_code=400, detail="封面仅支持 JPG 或 PNG 格式")
+                cover_token = new_media_token() if cover_extension else None
                 # 向数据库插入活动数据
-                query = "INSERT INTO activities (name, label, date, location, shares, visibility, share_token) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                query = """
+                    INSERT INTO activities (
+                        name, label, date, location, shares, visibility, share_token,
+                        cover_token, cover_extension
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """
                 try:
                     result = mysql_queries.query(
                         mysql_queries.connection, 
                         query, 
-                        (name, label, date, location, shares, visibility, new_share_token())
+                        (
+                            name,
+                            label,
+                            date,
+                            location,
+                            shares,
+                            visibility,
+                            new_share_token(),
+                            cover_token,
+                            cover_extension,
+                        )
                     )
                     
                     if result:
@@ -152,7 +177,7 @@ async def add_activity(
                         if cover and cover_extension:
                             try:
                                 get_media_storage().put(
-                                    cover_key(name, cover_extension),
+                                    cover_key(cover_token, cover_extension),
                                     await cover.read(),
                                     "image/jpeg" if cover_extension == ".jpg" else "image/png",
                                 )
@@ -195,12 +220,16 @@ async def update_activity_cover(
         if auth not in ("contributer", "admin"):
             raise HTTPException(status_code=403, detail="权限不足")
 
-        exists = mysql_queries.query(
+        existing = mysql_queries.query(
             mysql_queries.connection,
-            "SELECT name FROM activities WHERE name = %s",
+            """
+            SELECT name, cover_token, cover_extension
+            FROM activities
+            WHERE name = %s
+            """,
             (name,),
         )
-        if not exists:
+        if not existing:
             raise HTTPException(status_code=404, detail="活动不存在")
 
         extension = os.path.splitext(cover.filename or "")[1].lower()
@@ -209,14 +238,29 @@ async def update_activity_cover(
             raise HTTPException(status_code=400, detail="封面仅支持 JPG 或 PNG 格式")
 
         storage = get_media_storage()
+        old_token, old_extension = existing[0][1], existing[0][2]
+        new_token = new_media_token()
         storage.put(
-            cover_key(name, extension),
+            cover_key(new_token, extension),
             await cover.read(),
             "image/jpeg" if extension == ".jpg" else "image/png",
         )
-        for old_extension in (".jpg", ".png"):
-            if old_extension != extension:
-                storage.delete(cover_key(name, old_extension))
+        updated = mysql_queries.query(
+            mysql_queries.connection,
+            """
+            UPDATE activities
+            SET cover_token = %s, cover_extension = %s
+            WHERE name = %s
+            """,
+            (new_token, extension, name),
+        )
+        if not updated:
+            storage.delete(cover_key(new_token, extension))
+            raise HTTPException(status_code=500, detail="封面数据库更新失败")
+        if old_token and old_extension:
+            storage.delete(cover_key(old_token, old_extension))
+        for legacy_extension in (".jpg", ".png"):
+            storage.delete(legacy_cover_key(name, legacy_extension))
         return {"success": True}
     except JWTError:
         raise HTTPException(status_code=401, detail="登录已失效")
@@ -242,18 +286,29 @@ async def delete_activity(request: Request):
                 #照片在config['imagefolder']文件夹下，文件名为id.png或者id.jpg，此处的id是数据库photos表中的id字段
                 
                 #获得所有此活动的照片的id
-                query = "SELECT id FROM photos WHERE activity_name = %s"
+                query = """
+                    SELECT id, media_token, media_extension
+                    FROM photos
+                    WHERE activity_name = %s
+                """
                 try:
                     result = mysql_queries.query(mysql_queries.connection, query, (name,))
                     if result:  # 如果有照片需要删除
                         for photo in result:
                             photo_id = str(photo[0])
+                            media_token = photo[1]
+                            media_extension = photo[2]
                             storage = get_media_storage()
-                            for key in (
-                                original_key(photo_id, ".png"),
-                                original_key(photo_id, ".jpg"),
-                                thumbnail_key(photo_id),
-                            ):
+                            keys = [
+                                legacy_original_key(photo_id, ".png"),
+                                legacy_original_key(photo_id, ".jpg"),
+                                legacy_thumbnail_key(photo_id),
+                            ]
+                            if media_token:
+                                keys.append(thumbnail_key(media_token))
+                                if media_extension:
+                                    keys.append(original_key(media_token, media_extension))
+                            for key in keys:
                                 try:
                                     storage.delete(key)
                                 except Exception as e:
@@ -262,11 +317,25 @@ async def delete_activity(request: Request):
                 except Exception as e:
                     raise HTTPException(status_code=400, detail=f"删除照片失败: {str(e)}")
                 
-                # 删除封面图，可能是 jpg 或 png
+                # 删除封面图，可能是新 opaque key 或迁移前的 legacy key
                 storage = get_media_storage()
+                activity_media = mysql_queries.query(
+                    mysql_queries.connection,
+                    """
+                    SELECT cover_token, cover_extension
+                    FROM activities
+                    WHERE name = %s
+                    """,
+                    (name,),
+                )
+                if activity_media and activity_media[0][0] and activity_media[0][1]:
+                    try:
+                        storage.delete(cover_key(activity_media[0][0], activity_media[0][1]))
+                    except Exception as e:
+                        print(f"删除封面失败: {str(e)}")
                 for extension in (".png", ".jpg"):
                     try:
-                        storage.delete(cover_key(name, extension))
+                        storage.delete(legacy_cover_key(name, extension))
                     except Exception as e:
                         print(f"删除封面失败: {str(e)}")
                 

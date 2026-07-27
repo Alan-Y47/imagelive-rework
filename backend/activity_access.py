@@ -112,17 +112,31 @@ def new_share_token() -> str:
 def get_activity(name: str) -> dict | None:
     rows = mysql_queries.query(
         mysql_queries.connection,
-        "SELECT id, name, visibility, share_token FROM activities WHERE name = %s LIMIT 1",
+        """
+        SELECT id, name, visibility, share_token, cover_token, cover_extension
+        FROM activities
+        WHERE name = %s
+        LIMIT 1
+        """,
         (name,),
     )
     if not rows:
         return None
-    activity_id, activity_name, visibility, share_token = rows[0]
+    (
+        activity_id,
+        activity_name,
+        visibility,
+        share_token,
+        cover_token,
+        cover_extension,
+    ) = rows[0]
     return {
         "id": int(activity_id),
         "name": activity_name,
         "visibility": visibility,
         "share_token": share_token,
+        "cover_token": cover_token,
+        "cover_extension": cover_extension,
     }
 
 
@@ -131,7 +145,7 @@ def get_photo_activity(photo_id: str | int) -> dict | None:
         mysql_queries.connection,
         """
         SELECT activities.id, activities.name, activities.visibility, activities.share_token,
-               photos.state
+               photos.state, photos.media_token, photos.media_extension
         FROM photos
         JOIN activities ON activities.name = photos.activity_name
         WHERE photos.id = %s
@@ -141,13 +155,23 @@ def get_photo_activity(photo_id: str | int) -> dict | None:
     )
     if not rows:
         return None
-    activity_id, name, visibility, share_token, photo_state = rows[0]
+    (
+        activity_id,
+        name,
+        visibility,
+        share_token,
+        photo_state,
+        media_token,
+        media_extension,
+    ) = rows[0]
     return {
         "id": int(activity_id),
         "name": name,
         "visibility": visibility,
         "share_token": share_token,
         "photo_state": photo_state,
+        "media_token": media_token,
+        "media_extension": media_extension,
     }
 
 

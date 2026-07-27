@@ -33,12 +33,15 @@ CREATE TABLE `activities` (
   `location` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `visibility` enum('public','unlisted','private') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'unlisted',
   `share_token` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `cover_token` char(12) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `cover_extension` varchar(5) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_name` (`name`),
   KEY `idx_date` (`date`),
-  UNIQUE KEY `uq_activities_share_token` (`share_token`)
+  UNIQUE KEY `uq_activities_share_token` (`share_token`),
+  UNIQUE KEY `uq_activities_cover_token` (`cover_token`)
 ) ENGINE=InnoDB AUTO_INCREMENT=19 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -98,10 +101,13 @@ CREATE TABLE `photos` (
   `state` enum('justupload','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'justupload',
   `likes` int NOT NULL DEFAULT '0',
   `reviewer` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `media_token` char(12) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `media_extension` varchar(5) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_activity` (`activity_name`),
   KEY `idx_uploader` (`uploader`),
   KEY `idx_upload_time` (`upload_time`),
+  UNIQUE KEY `uq_photos_media_token` (`media_token`),
   CONSTRAINT `photos_ibfk_1` FOREIGN KEY (`activity_name`) REFERENCES `activities` (`name`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `photos_ibfk_2` FOREIGN KEY (`uploader`) REFERENCES `users` (`name`)
 ) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
