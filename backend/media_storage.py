@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import os
-import time
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -18,15 +16,30 @@ class MediaStorageError(RuntimeError):
     pass
 
 
-def original_key(photo_id: str | int, extension: str) -> str:
+PUBLIC_MEDIA_PREFIX = "public"
+
+
+def original_key(media_token: str, extension: str) -> str:
+    return f"{PUBLIC_MEDIA_PREFIX}/{media_token}{extension}"
+
+
+def thumbnail_key(media_token: str) -> str:
+    return f"{PUBLIC_MEDIA_PREFIX}/{media_token}.webp"
+
+
+def cover_key(cover_token: str, extension: str) -> str:
+    return f"{PUBLIC_MEDIA_PREFIX}/{cover_token}{extension}"
+
+
+def legacy_original_key(photo_id: str | int, extension: str) -> str:
     return f"images/{str(photo_id).split('.')[0]}{extension}"
 
 
-def thumbnail_key(photo_id: str | int) -> str:
+def legacy_thumbnail_key(photo_id: str | int) -> str:
     return f"thumbnails/{str(photo_id).split('.')[0]}.webp"
 
 
-def cover_key(activity_name: str, extension: str) -> str:
+def legacy_cover_key(activity_name: str, extension: str) -> str:
     digest = hashlib.sha256(activity_name.encode("utf-8")).hexdigest()
     return f"headimages/{digest}{extension}"
 
@@ -39,17 +52,14 @@ class MediaStorage:
         self.public_origin = media.get("public_origin", "").rstrip("/")
         self.storage_user = media.get("storage_user", "")
         self.storage_password = media.get("storage_password", "")
-        self.url_secret = media.get("url_secret", "")
-        self.public_ttl = int(media.get("public_ttl", 86400))
-        self.private_ttl = int(media.get("private_ttl", 600))
         self.verify_tls = bool(media.get("verify_tls", True))
         self.timeout = float(media.get("timeout", 30))
 
         if self.storage_origin and not all(
-            (self.public_origin, self.storage_user, self.storage_password, self.url_secret)
+            (self.public_origin, self.storage_user, self.storage_password)
         ):
             raise MediaStorageError(
-                "Remote media storage requires public origin, credentials, and URL secret"
+                "Remote media storage requires public origin and credentials"
             )
 
     @property
@@ -102,6 +112,18 @@ class MediaStorage:
                 f"Media upload failed with HTTP {response.status_code}"
             )
 
+    def read(self, key: str) -> bytes:
+        if not self.remote:
+            return self.local_path(key).read_bytes()
+        response = self._request("GET", key)
+        if response.status_code == 404:
+            raise FileNotFoundError(key)
+        if response.status_code != 200:
+            raise MediaStorageError(
+                f"Media read failed with HTTP {response.status_code}"
+            )
+        return response.content
+
     def delete(self, key: str) -> None:
         if not self.remote:
             try:
@@ -143,16 +165,54 @@ class MediaStorage:
         except (KeyError, TypeError, ValueError) as exc:
             raise MediaStorageError("Media storage did not return Content-Length") from exc
 
-    def find_original(self, photo_id: str | int) -> tuple[str | None, str | None]:
-        for extension in (".jpg", ".png"):
-            key = original_key(photo_id, extension)
+    def find_original(
+        self,
+        photo_id: str | int,
+        media_token: str | None = None,
+        media_extension: str | None = None,
+    ) -> tuple[str | None, str | None]:
+        extensions = [media_extension] if media_extension in {".jpg", ".png"} else []
+        extensions.extend(extension for extension in (".jpg", ".png") if extension not in extensions)
+        if media_token:
+            for extension in extensions:
+                key = original_key(media_token, extension)
+                if self.exists(key):
+                    return key, extension
+        for extension in extensions:
+            key = legacy_original_key(photo_id, extension)
             if self.exists(key):
                 return key, extension
         return None, None
 
-    def find_cover(self, activity_name: str) -> str | None:
-        for extension in (".jpg", ".png"):
-            key = cover_key(activity_name, extension)
+    def find_thumbnail(
+        self,
+        photo_id: str | int,
+        media_token: str | None = None,
+    ) -> str | None:
+        if media_token:
+            key = thumbnail_key(media_token)
+            if self.exists(key):
+                return key
+        legacy_key = legacy_thumbnail_key(photo_id)
+        if self.exists(legacy_key):
+            return legacy_key
+        return None
+
+    def find_cover(
+        self,
+        activity_name: str,
+        cover_token: str | None = None,
+        cover_extension: str | None = None,
+    ) -> str | None:
+        extensions = [cover_extension] if cover_extension in {".jpg", ".png"} else []
+        extensions.extend(extension for extension in (".jpg", ".png") if extension not in extensions)
+        if cover_token:
+            for extension in extensions:
+                key = cover_key(cover_token, extension)
+                if self.exists(key):
+                    return key
+        for extension in extensions:
+            key = legacy_cover_key(activity_name, extension)
             if self.exists(key):
                 return key
         return None
@@ -161,23 +221,21 @@ class MediaStorage:
         self,
         key: str,
         *,
-        private: bool = True,
         download: bool = False,
     ) -> str:
         if not self.remote:
             raise MediaStorageError("Local media does not have a public URL")
 
         clean = self._clean_key(key)
-        path = f"/{quote(clean, safe='/')}"
-        expires = int(time.time()) + (self.private_ttl if private else self.public_ttl)
-        scope = "private" if private else "public"
-        signature_input = f"{expires}/{clean} {scope} {self.url_secret}".encode("utf-8")
-        digest = hashlib.md5(signature_input, usedforsecurity=False).digest()
-        signature = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-        query = {"md5": signature, "expires": str(expires), "scope": scope}
+        prefix = f"{PUBLIC_MEDIA_PREFIX}/"
+        if not clean.startswith(prefix):
+            raise MediaStorageError("Legacy media objects cannot have public URLs")
+        path = f"/{quote(clean.removeprefix(prefix), safe='/')}"
+        query = {}
         if download:
             query["download"] = "1"
-        return f"{self.public_origin}{path}?{urlencode(query)}"
+        suffix = f"?{urlencode(query)}" if query else ""
+        return f"{self.public_origin}{path}{suffix}"
 
 
 def get_media_storage() -> MediaStorage:

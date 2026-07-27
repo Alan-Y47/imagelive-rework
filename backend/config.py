@@ -36,9 +36,6 @@ config = {
         "storage_user": os.getenv("MEDIA_STORAGE_USER", ""),
         "storage_password": os.getenv("MEDIA_STORAGE_PASSWORD", ""),
         "public_origin": os.getenv("MEDIA_PUBLIC_ORIGIN", "").rstrip("/"),
-        "url_secret": os.getenv("MEDIA_URL_SECRET", ""),
-        "public_ttl": int(os.getenv("MEDIA_URL_PUBLIC_TTL", "86400")),
-        "private_ttl": int(os.getenv("MEDIA_URL_PRIVATE_TTL", "600")),
         "verify_tls": os.getenv("MEDIA_STORAGE_VERIFY_TLS", "true").lower()
         in {"1", "true", "yes"},
         "timeout": float(os.getenv("MEDIA_STORAGE_TIMEOUT", "30")),

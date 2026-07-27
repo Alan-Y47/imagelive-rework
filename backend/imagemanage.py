@@ -1,7 +1,13 @@
 import mysql_queries
 from account import get_user_auth
 from config import config
-from media_storage import get_media_storage, original_key, thumbnail_key
+from media_storage import (
+    get_media_storage,
+    legacy_original_key,
+    legacy_thumbnail_key,
+    original_key,
+    thumbnail_key,
+)
 from fastapi import APIRouter, HTTPException, Request
 from jose import JWTError, jwt
 from pydantic import BaseModel, Field
@@ -65,15 +71,33 @@ async def approve_images(request: Request, image_data: BatchImageApproval):
 @router.post("/deleteImage")
 async def delete_image(request: Request, image_data: ImageDeletion):
     await reviewer_from_request(request)
+    media = mysql_queries.query(
+        mysql_queries.connection,
+        """
+        SELECT media_token, media_extension
+        FROM photos
+        WHERE id = %s
+        LIMIT 1
+        """,
+        (image_data.id,),
+    )
+    if not media:
+        raise HTTPException(status_code=404, detail="图片不存在")
     deleted = mysql_queries.query(mysql_queries.connection, "DELETE FROM photos WHERE id = %s", (image_data.id,))
     if not deleted:
         raise HTTPException(status_code=404, detail="图片不存在")
     storage = get_media_storage()
-    for key in (
-        original_key(image_data.id, ".jpg"),
-        original_key(image_data.id, ".png"),
-        thumbnail_key(image_data.id),
-    ):
+    media_token, media_extension = media[0]
+    keys = [
+        legacy_original_key(image_data.id, ".jpg"),
+        legacy_original_key(image_data.id, ".png"),
+        legacy_thumbnail_key(image_data.id),
+    ]
+    if media_token:
+        keys.append(thumbnail_key(media_token))
+        if media_extension:
+            keys.append(original_key(media_token, media_extension))
+    for key in keys:
         try:
             storage.delete(key)
         except Exception:

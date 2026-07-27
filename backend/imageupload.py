@@ -11,6 +11,7 @@ from login import hash_password
 from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 from activity_access import get_activity, require_activity_access
+from media_records import new_media_token
 from media_storage import get_media_storage, original_key, thumbnail_key
 
 router = APIRouter()
@@ -41,8 +42,12 @@ async def upload_identity(request: Request) -> tuple[str, str | None]:
     return "guest", None
 
 
-def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: str) -> None:
-    storage_extension = ".jpg" if extension == ".jpeg" or extension in HEIF_EXTENSIONS else extension
+def storage_extension_for(extension: str) -> str:
+    return ".jpg" if extension == ".jpeg" or extension in HEIF_EXTENSIONS else extension
+
+
+def save_photo(media_token: str, image: Image.Image, original: bytes, extension: str) -> None:
+    storage_extension = storage_extension_for(extension)
     thumbnail = image.copy()
     ratio = 1024 / max(thumbnail.size)
     if ratio < 1:
@@ -53,7 +58,7 @@ def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: st
     thumbnail.save(encoded_thumbnail, "WEBP", quality=85)
 
     storage = get_media_storage()
-    image_key = original_key(photo_id, storage_extension)
+    image_key = original_key(media_token, storage_extension)
     storage.put(
         image_key,
         original,
@@ -61,7 +66,7 @@ def save_photo(photo_id: int, image: Image.Image, original: bytes, extension: st
     )
     try:
         storage.put(
-            thumbnail_key(photo_id),
+            thumbnail_key(media_token),
             encoded_thumbnail.getvalue(),
             "image/webp",
         )
@@ -95,17 +100,23 @@ async def upload_images(request: Request, files: list[UploadFile] = File(...), a
                 image.convert("RGB").save(converted, "JPEG", quality=95)
                 original = converted.getvalue()
 
+            media_token = new_media_token()
+            storage_extension = storage_extension_for(extension)
             inserted = mysql_queries.query(
                 mysql_queries.connection,
-                "INSERT INTO photos (activity_name, uploader, state) VALUES (%s, %s, %s)",
-                (activity_name, username, state),
+                """
+                INSERT INTO photos (
+                    activity_name, uploader, state, media_token, media_extension
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (activity_name, username, state, media_token, storage_extension),
             )
             if not inserted:
                 failed_files.append(filename)
                 continue
             photo_id = mysql_queries.query(mysql_queries.connection, "SELECT LAST_INSERT_ID()")[0][0]
             try:
-                save_photo(photo_id, image, original, extension)
+                save_photo(media_token, image, original, extension)
             except Exception:
                 mysql_queries.query(mysql_queries.connection, "DELETE FROM photos WHERE id = %s", (photo_id,))
                 raise
