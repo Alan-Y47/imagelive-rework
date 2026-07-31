@@ -4,13 +4,7 @@ ImageLive 是一个面向活动现场的开源图片直播平台，包含公开�
 
 项目采用 React + Next.js 前端、Python + FastAPI 后端和 MySQL 数据库，使用 GPL-3.0 协议发布。
 
-## 服务入口
-
-- 网站入口：`https://image.alany47.com`（标准 HTTPS 443）
-- 管理入口：`/admin`
-- 后端 API：同源 `/api`
-- 后端 API 文档：`/api/docs`
-- 图片入口：同源 `https://image.alany47.com/media/<opaque-key>.<ext>`
+展示地址: https://image.alany47.com
 
 ## 配置
 
